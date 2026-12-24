@@ -57,7 +57,8 @@ jobs:
       - name: Black (pinned to the version used to reformat, for reproducibility)
         run: |
           python -m pip install "black[colorama]==25.11.0"
-          black --check --diff -l 120 -t py37
+          # 3rdparty is a clean submodule (verified in CI: 0 dirty); skip it for speed.
+          black --check --diff -l 120 -t py37 --extend-exclude '3rdparty' .
 
   # --------------------------------------------------------------- Frontend build
   # A GUI change that breaks `npm run build` would break the deploy's frontend step.
