@@ -10,6 +10,7 @@ Fixture provenance:
 - SPEC_*: built from the documented bit layout, NOT captured from hardware.
   Negative temperatures still need a real capture (put a meter in the freezer, see docs).
 """
+
 import logging
 
 import pytest

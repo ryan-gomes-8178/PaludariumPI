@@ -2109,20 +2109,20 @@ class terrariumAPI(object):
             raise HTTPError(status=404, body=f"Feeder with id {feeder} does not exist.")
         except Exception as ex:
             raise HTTPError(status=500, body=f"Error getting feeder {feeder} detail. {ex}")
-    
+
     def _validate_servo_config(self, servo_config):
         """
         Validate servo configuration parameters
-        
+
         Args:
             servo_config (dict): Configuration to validate
-            
+
         Raises:
             HTTPError: If validation fails
         """
         if not isinstance(servo_config, dict):
             raise HTTPError(status=400, body="servo_config must be a dictionary")
-        
+
         # Validate feed_angle (0-180 degrees)
         if "feed_angle" in servo_config:
             feed_angle = servo_config["feed_angle"]
@@ -2130,7 +2130,7 @@ class terrariumAPI(object):
                 raise HTTPError(status=400, body="feed_angle must be a number")
             if feed_angle < 0 or feed_angle > 180:
                 raise HTTPError(status=400, body="feed_angle must be between 0 and 180 degrees")
-        
+
         # Validate rest_angle (0-180 degrees)
         if "rest_angle" in servo_config:
             rest_angle = servo_config["rest_angle"]
@@ -2138,7 +2138,7 @@ class terrariumAPI(object):
                 raise HTTPError(status=400, body="rest_angle must be a number")
             if rest_angle < 0 or rest_angle > 180:
                 raise HTTPError(status=400, body="rest_angle must be between 0 and 180 degrees")
-        
+
         # Validate rotate_duration (must be positive)
         if "rotate_duration" in servo_config:
             rotate_duration = servo_config["rotate_duration"]
@@ -2146,7 +2146,7 @@ class terrariumAPI(object):
                 raise HTTPError(status=400, body="rotate_duration must be a number")
             if rotate_duration <= 0:
                 raise HTTPError(status=400, body="rotate_duration must be positive")
-        
+
         # Validate feed_hold_duration (must be positive)
         if "feed_hold_duration" in servo_config:
             feed_hold_duration = servo_config["feed_hold_duration"]
@@ -2154,7 +2154,7 @@ class terrariumAPI(object):
                 raise HTTPError(status=400, body="feed_hold_duration must be a number")
             if feed_hold_duration <= 0:
                 raise HTTPError(status=400, body="feed_hold_duration must be positive")
-        
+
         # Validate portion_size (must be positive)
         if "portion_size" in servo_config:
             portion_size = servo_config["portion_size"]
@@ -2162,22 +2162,22 @@ class terrariumAPI(object):
                 raise HTTPError(status=400, body="portion_size must be a number")
             if portion_size <= 0:
                 raise HTTPError(status=400, body="portion_size must be positive")
-    
+
     @orm.db_session(sql_debug=DEBUG, show_values=DEBUG)
     def feeder_add(self):
         try:
             # Verify enclosure exists
             _ = Enclosure[request.json["enclosure"]]
-            
+
             # Validate GPIO pin number
             hardware = request.json["hardware"]
             try:
                 gpio_pin = int(hardware)
                 # Valid BCM GPIO pins on Raspberry Pi range from 0 to 27
                 if gpio_pin < 0 or gpio_pin > 27:
-                    raise HTTPError(status=400, body=f'Invalid GPIO pin number: {gpio_pin}. Must be between 0 and 27.')
+                    raise HTTPError(status=400, body=f"Invalid GPIO pin number: {gpio_pin}. Must be between 0 and 27.")
             except ValueError:
-                raise HTTPError(status=400, body=f'Invalid GPIO pin number: {hardware}. Must be a numeric value.')
+                raise HTTPError(status=400, body=f"Invalid GPIO pin number: {hardware}. Must be a numeric value.")
 
             enabled = request.json.get("enabled", True)
 
@@ -2187,29 +2187,32 @@ class terrariumAPI(object):
                 if existing.exists():
                     raise HTTPError(
                         status=409,
-                        body=f"GPIO {hardware} is already in use by enabled feeder '{existing[0].name}'. Disable that feeder first or use a different GPIO."
+                        body=f"GPIO {hardware} is already in use by enabled feeder '{existing[0].name}'. Disable that feeder first or use a different GPIO.",
                     )
-            
+
             # Get and validate servo_config
-            servo_config = request.json.get("servo_config", {
-                "feed_angle": 90,
-                "rest_angle": 0,
-                "rotate_duration": 1000,
-                "feed_hold_duration": 1500,
-                "portion_size": 1.0
-            })
+            servo_config = request.json.get(
+                "servo_config",
+                {
+                    "feed_angle": 90,
+                    "rest_angle": 0,
+                    "rotate_duration": 1000,
+                    "feed_hold_duration": 1500,
+                    "portion_size": 1.0,
+                },
+            )
             try:
                 self._validate_servo_config(servo_config)
             except HTTPError:
                 raise
-            
+
             feeder = Feeder(
                 enclosure=Enclosure[request.json["enclosure"]],
                 name=request.json["name"],
                 hardware=request.json["hardware"],
                 enabled=enabled,
                 servo_config=servo_config,
-                schedule=request.json.get("schedule", {})
+                schedule=request.json.get("schedule", {}),
             )
             orm.commit()
 
@@ -2229,7 +2232,7 @@ class terrariumAPI(object):
         try:
             feeder_obj = Feeder[feeder]
             feeder_obj.name = request.json.get("name", feeder_obj.name)
-            
+
             enabled = request.json.get("enabled", feeder_obj.enabled)
 
             # Validate and update GPIO hardware pin if provided
@@ -2259,12 +2262,12 @@ class terrariumAPI(object):
                     if existing.exists():
                         raise HTTPError(
                             status=409,
-                            body=f"GPIO {hardware} is already in use by enabled feeder '{existing[0].name}'. Disable that feeder first or use a different GPIO."
+                            body=f"GPIO {hardware} is already in use by enabled feeder '{existing[0].name}'. Disable that feeder first or use a different GPIO.",
                         )
 
             feeder_obj.hardware = hardware
             feeder_obj.enabled = enabled
-            
+
             # Validate servo_config if provided
             if "servo_config" in request.json:
                 servo_config = request.json["servo_config"]
@@ -2273,15 +2276,15 @@ class terrariumAPI(object):
                 except HTTPError:
                     raise
                 feeder_obj.servo_config = servo_config
-            
+
             feeder_obj.schedule = request.json.get("schedule", feeder_obj.schedule)
             feeder_obj.notification = request.json.get("notification", feeder_obj.notification)
-            
+
             # Handle enclosure update - check both 'enclosure' and 'enclosure_id' fields
             enclosure_id = request.json.get("enclosure_id") or request.json.get("enclosure")
             if enclosure_id and enclosure_id != feeder_obj.enclosure.id:
                 feeder_obj.enclosure = Enclosure[enclosure_id]
-            
+
             orm.commit()
 
             # Stop existing feeder hardware before reloading to avoid GPIO/resource leaks

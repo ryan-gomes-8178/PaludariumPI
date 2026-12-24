@@ -329,7 +329,9 @@ class SwitchBotCollector(object):
                     self.__logged = {k: v for k, v in self.__logged.items() if not k.startswith("bluetooth-")}
                 logger.info(f"SwitchBot Bluetooth scanning on hci{hci} is working again.")
 
-            logger.debug(f"SwitchBot scan on hci{hci} found {len(found)} meters in {self.__clock() - start:.1f} seconds")
+            logger.debug(
+                f"SwitchBot scan on hci{hci} found {len(found)} meters in {self.__clock() - start:.1f} seconds"
+            )
             return len(found)
 
         finally:

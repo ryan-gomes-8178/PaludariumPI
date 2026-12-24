@@ -33,12 +33,19 @@ jobs:
         with: { fetch-depth: 0, submodules: recursive }
       - uses: actions/setup-python@v6
         with: { python-version: "3.11" }
-      - name: Install test deps
+      - name: Install cross-platform test deps
+        # requirements-ci.txt = the installable, cross-platform subset of
+        # requirements.txt; Pi/hardware-only packages are replaced by inert stubs
+        # in ci/stubs/ (first on PYTHONPATH below) so the pure-python suite
+        # imports off-Pi. Keep requirements-ci.txt in sync with requirements.txt.
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          pip install -r requirements-ci.txt
       - name: Run pytest
         run: python -m pytest tests/ -v
+        env:
+          # ci/stubs first so the Pi-only stubs win; '.' for the project root.
+          PYTHONPATH: ci/stubs:.
 
   # --------------------------------------------------------------- Black (your formatter)
   # -l 120 -t py37, matching .github/workflows/black.yml.
@@ -47,8 +54,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: psf/black@stable
-        with: { options: "-l 120 -t py37 --check --diff" }
+      - name: Black (pinned to the version used to reformat, for reproducibility)
+        run: |
+          python -m pip install "black[colorama]==25.11.0"
+          black --check --diff -l 120 -t py37
 
   # --------------------------------------------------------------- Frontend build
   # A GUI change that breaks `npm run build` would break the deploy's frontend step.

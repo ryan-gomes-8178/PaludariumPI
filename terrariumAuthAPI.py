@@ -11,6 +11,7 @@ logger = terrariumLogging.logging.getLogger(__name__)
 import json
 from bottle import request, response
 
+
 class terrariumAuthAPI:
     """
     REST API endpoints for authentication.
@@ -41,27 +42,29 @@ class terrariumAuthAPI:
     def routes(self, bottle_app):
         """
         Register authentication API routes with Bottle application.
-        
+
         Args:
             bottle_app: Bottle application instance
         """
         # POST /api/login - Authenticate with username/password
         bottle_app.route("/api/login", method="POST", callback=self.login, name="api:login")
-        
+
         # POST /api/login/2fa - Verify 2FA code
         bottle_app.route("/api/login/2fa", method="POST", callback=self.login_2fa, name="api:login_2fa")
-        
+
         # POST /api/logout - Invalidate session
         bottle_app.route("/api/logout", method="POST", callback=self.logout, name="api:logout")
-        
+
         # GET /api/auth/2fa/setup - Get 2FA setup QR code
         bottle_app.route("/api/auth/2fa/setup", method="GET", callback=self.setup_2fa, name="api:auth_2fa_setup")
-        
+
         # GET /api/auth/verify - Verify current session
         bottle_app.route("/api/auth/verify", method="GET", callback=self.verify_session, name="api:auth_verify")
-        
+
         # GET /api/auth/notifications - Get notification settings (stub for UI compatibility)
-        bottle_app.route("/api/auth/notifications", method="GET", callback=self.get_notifications, name="api:auth_notifications")
+        bottle_app.route(
+            "/api/auth/notifications", method="GET", callback=self.get_notifications, name="api:auth_notifications"
+        )
 
     def __get_client_ip(self):
         """
@@ -129,27 +132,21 @@ class terrariumAuthAPI:
             "requires_2fa": true/false (if 2FA needed),
             "error": "string (if error)"
         }
-        
+
         Note: Session token is set as an HttpOnly cookie, not in response body.
         """
         try:
             data = request.json
             if data is None:
                 response.status = 400
-                return {
-                    "success": False,
-                    "error": "Invalid or missing JSON in request body"
-                }
+                return {"success": False, "error": "Invalid or missing JSON in request body"}
 
             username = data.get("username", "").strip()
             password = data.get("password", "")
 
             if not username or not password:
                 response.status = 400
-                return {
-                    "success": False,
-                    "error": "Username and password are required"
-                }
+                return {"success": False, "error": "Username and password are required"}
 
             # Get client IP for rate limiting
             client_ip = self.__get_client_ip()
@@ -169,7 +166,7 @@ class terrariumAuthAPI:
                         path="/",
                         httponly=True,  # Prevent JavaScript access
                         secure=is_https,  # Only set secure flag for HTTPS
-                        samesite="Strict"  # CSRF protection
+                        samesite="Strict",  # CSRF protection
                     )
 
                 logger.info(f"Successful login for user '{username}' from IP {client_ip}")
@@ -177,29 +174,20 @@ class terrariumAuthAPI:
                     "success": True,
                     "message": result.get("message", "Login successful"),
                     "requires_2fa": result.get("requires_2fa", False),
-                    "preauth_token": result.get("preauth_token")  # Include pre-auth token for 2FA
+                    "preauth_token": result.get("preauth_token"),  # Include pre-auth token for 2FA
                 }
             else:
                 response.status = 401
                 logger.warning(f"Failed login attempt for user '{username}' from IP {client_ip}")
-                return {
-                    "success": False,
-                    "error": result.get("error", "Authentication failed")
-                }
+                return {"success": False, "error": result.get("error", "Authentication failed")}
 
         except (json.JSONDecodeError, ValueError):
             response.status = 400
-            return {
-                "success": False,
-                "error": "Invalid JSON in request body"
-            }
+            return {"success": False, "error": "Invalid JSON in request body"}
         except Exception as e:
             logger.error(f"Error during login: {e}", exc_info=True)
             response.status = 500
-            return {
-                "success": False,
-                "error": "Internal server error"
-            }
+            return {"success": False, "error": "Internal server error"}
 
     def login_2fa(self):
         """
@@ -219,17 +207,14 @@ class terrariumAuthAPI:
             "message": "string",
             "error": "string (if error)"
         }
-        
+
         Note: Session token is set as an HttpOnly cookie, not in response body.
         """
         try:
             data = request.json
             if data is None:
                 response.status = 400
-                return {
-                    "success": False,
-                    "error": "Invalid or missing JSON in request body"
-                }
+                return {"success": False, "error": "Invalid or missing JSON in request body"}
 
             username = data.get("username", "").strip()
             totp_code = data.get("totp_code", "").strip()
@@ -237,24 +222,15 @@ class terrariumAuthAPI:
 
             if not username or not totp_code:
                 response.status = 400
-                return {
-                    "success": False,
-                    "error": "Username and TOTP code are required"
-                }
+                return {"success": False, "error": "Username and TOTP code are required"}
 
             if not preauth_token:
                 response.status = 400
-                return {
-                    "success": False,
-                    "error": "Pre-auth token is required. Please login again."
-                }
+                return {"success": False, "error": "Pre-auth token is required. Please login again."}
 
             if len(totp_code) != 6 or not totp_code.isdigit():
                 response.status = 400
-                return {
-                    "success": False,
-                    "error": "TOTP code must be 6 digits"
-                }
+                return {"success": False, "error": "TOTP code must be 6 digits"}
 
             # Get client IP
             client_ip = self.__get_client_ip()
@@ -273,35 +249,23 @@ class terrariumAuthAPI:
                     path="/",
                     httponly=True,
                     secure=is_https,
-                    samesite="Strict"
+                    samesite="Strict",
                 )
 
                 logger.info(f"2FA verification successful for user '{username}' from IP {client_ip}")
-                return {
-                    "success": True,
-                    "message": "2FA verification successful"
-                }
+                return {"success": True, "message": "2FA verification successful"}
             else:
                 response.status = 401
                 logger.warning(f"Failed 2FA attempt for user '{username}' from IP {client_ip}")
-                return {
-                    "success": False,
-                    "error": result.get("error", "2FA verification failed")
-                }
+                return {"success": False, "error": result.get("error", "2FA verification failed")}
 
         except (json.JSONDecodeError, ValueError):
             response.status = 400
-            return {
-                "success": False,
-                "error": "Invalid JSON in request body"
-            }
+            return {"success": False, "error": "Invalid JSON in request body"}
         except Exception as e:
             logger.error(f"Error during 2FA verification: {e}", exc_info=True)
             response.status = 500
-            return {
-                "success": False,
-                "error": "Internal server error"
-            }
+            return {"success": False, "error": "Internal server error"}
 
     def logout(self):
         """
@@ -323,18 +287,12 @@ class terrariumAuthAPI:
                 logger.info("User logged out successfully")
 
             response.status = 200
-            return {
-                "success": True,
-                "message": "Logged out successfully"
-            }
+            return {"success": True, "message": "Logged out successfully"}
 
         except Exception as e:
             logger.error(f"Error during logout: {e}", exc_info=True)
             response.status = 500
-            return {
-                "success": False,
-                "error": "Internal server error"
-            }
+            return {"success": False, "error": "Internal server error"}
 
     def setup_2fa(self):
         """
@@ -357,20 +315,14 @@ class terrariumAuthAPI:
             session_token = request.get_cookie("session_token")
             if not session_token:
                 response.status = 401
-                return {
-                    "success": False,
-                    "error": "Authentication required"
-                }
+                return {"success": False, "error": "Authentication required"}
 
             client_ip = self.__get_client_ip()
             session = self.auth.verify_session(session_token, client_ip)
 
             if not session:
                 response.status = 401
-                return {
-                    "success": False,
-                    "error": "Invalid or expired session"
-                }
+                return {"success": False, "error": "Invalid or expired session"}
 
             username = session.get("username")
 
@@ -387,16 +339,13 @@ class terrariumAuthAPI:
                 "success": True,
                 "secret": setup_info["secret"],
                 "qr_code": setup_info["qr_code"],
-                "provisioning_uri": setup_info["provisioning_uri"]
+                "provisioning_uri": setup_info["provisioning_uri"],
             }
 
         except Exception as e:
             logger.error(f"Error during 2FA setup: {e}", exc_info=True)
             response.status = 500
-            return {
-                "success": False,
-                "error": "Internal server error"
-            }
+            return {"success": False, "error": "Internal server error"}
 
     def verify_session(self):
         """
@@ -414,35 +363,22 @@ class terrariumAuthAPI:
             session_token = request.get_cookie("session_token")
             if not session_token:
                 response.status = 401
-                return {
-                    "authenticated": False,
-                    "message": "No active session"
-                }
+                return {"authenticated": False, "message": "No active session"}
 
             client_ip = self.__get_client_ip()
             session = self.auth.verify_session(session_token, client_ip)
 
             if session:
                 response.status = 200
-                return {
-                    "authenticated": True,
-                    "username": session.get("username"),
-                    "message": "Session valid"
-                }
+                return {"authenticated": True, "username": session.get("username"), "message": "Session valid"}
             else:
                 response.status = 401
-                return {
-                    "authenticated": False,
-                    "message": "Invalid or expired session"
-                }
+                return {"authenticated": False, "message": "Invalid or expired session"}
 
         except Exception as e:
             logger.error(f"Error verifying session: {e}", exc_info=True)
             response.status = 500
-            return {
-                "authenticated": False,
-                "error": "Internal server error"
-            }
+            return {"authenticated": False, "error": "Internal server error"}
 
     def get_notifications(self):
         """
@@ -452,7 +388,4 @@ class terrariumAuthAPI:
         Returns empty array until proper notification API is implemented.
         """
         response.status = 200
-        return {
-            "success": True,
-            "notifications": []
-        }
+        return {"success": True, "notifications": []}

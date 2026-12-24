@@ -126,7 +126,9 @@ def main():
             if "decoded" in row:
                 data = row["decoded"]
                 status = "OK" + (" (app shows Fahrenheit)" if data["fahrenheit_display"] else "")
-                print(f"{row['mac']:<19}{row['rssi']:>6}{data['temperature_c']:>9.1f}{data['humidity_pct']:>7}  {status}")
+                print(
+                    f"{row['mac']:<19}{row['rssi']:>6}{data['temperature_c']:>9.1f}{data['humidity_pct']:>7}  {status}"
+                )
             else:
                 print(f"{row['mac']:<19}{row['rssi']:>6}{'-':>9}{'-':>7}  rejected: {row['rejected']}")
             print(f"{'':<19}raw mfr={row['manufacturer_data']} svc={row['service_data'] or '-'}")

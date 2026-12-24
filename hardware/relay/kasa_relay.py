@@ -26,10 +26,10 @@ class terrariumRelayTPLinkKasa(terrariumRelay):
         async def __load_hardware(ip, credentials=None):
             # Use global device cache to avoid multiple simultaneous connections
             global _device_connection_cache, _device_connection_lock
-            
+
             async with _device_connection_lock:
                 cache_key = ip
-                
+
                 # Check if we already have a connection to this device
                 if cache_key in _device_connection_cache:
                     cached_device = _device_connection_cache[cache_key]
@@ -41,24 +41,25 @@ class terrariumRelayTPLinkKasa(terrariumRelay):
                     except Exception as e:
                         logger.debug(f"Cached connection invalid for {ip}, reconnecting: {e}")
                         _device_connection_cache.pop(cache_key, None)
-                
+
                 # Create new connection via discovery
                 logger.debug(f"Discovering Kasa device at {ip}")
                 device = await asyncio.wait_for(
-                    Discover.discover_single(ip, credentials=credentials, timeout=5),
-                    timeout=10
+                    Discover.discover_single(ip, credentials=credentials, timeout=5), timeout=10
                 )
                 logger.debug(f"Device discovered: {device}")
-                
+
                 # python-kasa 0.7.7 routes IOT.KLAP devices to KlapTransport (v1 MD5 hash)
                 # even when the device advertises login_version=2 (v2 SHA-based hash). HS300
                 # firmware updated mid-2026 to KLAP v2; without this swap, handshake fails with
                 # AuthenticationError. Fixed in python-kasa 0.8+ but that requires Python 3.11+.
                 if credentials is not None:
                     ctype = device.config.connection_type
-                    if (ctype.encryption_type.value == "KLAP"
-                            and ctype.login_version == 2
-                            and type(device.protocol._transport) is KlapTransport):
+                    if (
+                        ctype.encryption_type.value == "KLAP"
+                        and ctype.login_version == 2
+                        and type(device.protocol._transport) is KlapTransport
+                    ):
                         device.config.credentials = credentials
                         device.protocol._transport = KlapTransportV2(config=device.config)
                         logger.info(f"Swapped to KlapTransportV2 for {ip} (KLAP login_version=2)")
@@ -73,10 +74,10 @@ class terrariumRelayTPLinkKasa(terrariumRelay):
                     device = IotStrip(host=ip, config=device.config, protocol=device.protocol)
                     await device.update()
                     logger.info(f"Re-classified {ip} as IotStrip (child_num={child_num})")
-                
+
                 # Cache the device connection
                 _device_connection_cache[cache_key] = device
-                
+
                 return device
 
         self._device["device"] = None
@@ -91,7 +92,7 @@ class terrariumRelayTPLinkKasa(terrariumRelay):
         self.__asyncio = terrariumAsync()
 
         address = self._address
-        
+
         # Get credentials from calibration data if available
         credentials = None
         if self.calibration and isinstance(self.calibration, dict):
@@ -100,7 +101,7 @@ class terrariumRelayTPLinkKasa(terrariumRelay):
             if username and password:
                 credentials = Credentials(username=username, password=password)
                 logger.info(f"Using stored credentials for Kasa device at {address[0]}")
-        
+
         try:
             self._device["device"] = self.__asyncio.run(__load_hardware(address[0], credentials))
             self._device["switch"] = 0 if len(address) == 1 else int(address[1]) - 1
