@@ -79,10 +79,7 @@ class terrariumAuth:
 
         # Create provisioning URI for QR code
         totp = pyotp.TOTP(secret)
-        provisioning_uri = totp.provisioning_uri(
-            name=username,
-            issuer_name='TerrariumPI'
-        )
+        provisioning_uri = totp.provisioning_uri(name=username, issuer_name="TerrariumPI")
 
         # Generate QR code
         qr = qrcode.QRCode(version=1, box_size=10, border=5)
@@ -145,13 +142,13 @@ class terrariumAuth:
             "secret": secret,
             "qr_code": f"data:image/png;base64,{qr_code_base64}",
             "provisioning_uri": provisioning_uri,
-            "two_fa_enabled": True
+            "two_fa_enabled": True,
         }
 
     def verify_totp_token(self, token):
         """
         Verify TOTP token.
-        
+
         Note: TerrariumPI currently supports single-user authentication,
         so the 2FA secret is stored globally in self.engine.settings['two_fa_secret'].
 
@@ -252,7 +249,7 @@ class terrariumAuth:
             "username": username,
             "ip_address": ip_address,
             "timestamp": time.time(),
-            "attempts": 0
+            "attempts": 0,
         }
         logger.info(f"Pre-auth context created for user '{username}' from IP {ip_address}")
         return preauth_token
@@ -296,7 +293,9 @@ class terrariumAuth:
         """
         if preauth_token in self.preauth_contexts:
             self.preauth_contexts[preauth_token]["attempts"] += 1
-            logger.warning(f"2FA failure recorded for token (attempt {self.preauth_contexts[preauth_token]['attempts']})")
+            logger.warning(
+                f"2FA failure recorded for token (attempt {self.preauth_contexts[preauth_token]['attempts']})"
+            )
 
     def check_2fa_rate_limit(self, preauth_token):
         """
@@ -349,7 +348,7 @@ class terrariumAuth:
             "device_fingerprint": device_fingerprint,
             "created": datetime.utcnow(),
             "last_activity": datetime.utcnow(),
-            "two_fa_verified": False
+            "two_fa_verified": False,
         }
 
         logger.info(f"Session created for user '{username}' from IP {ip_address}")
@@ -383,7 +382,9 @@ class terrariumAuth:
 
         # Verify IP address if provided (prevent session hijacking)
         if ip_address and session.get("ip_address") != ip_address:
-            logger.warning(f"Session IP mismatch for token {session_token[:8]}... expected {session['ip_address']}, got {ip_address}")
+            logger.warning(
+                f"Session IP mismatch for token {session_token[:8]}... expected {session['ip_address']}, got {ip_address}"
+            )
             return None
 
         # Update last activity
@@ -424,10 +425,7 @@ class terrariumAuth:
         is_limited, wait_time = self.check_rate_limit(ip_address)
         if is_limited:
             logger.warning(f"Rate limit exceeded for IP {ip_address}. Wait {wait_time} seconds.")
-            return {
-                "success": False,
-                "error": f"Too many failed attempts. Please try again in {wait_time} seconds."
-            }
+            return {"success": False, "error": f"Too many failed attempts. Please try again in {wait_time} seconds."}
 
         # Verify username and password
         db_username = self.engine.settings.get("username")
@@ -443,10 +441,7 @@ class terrariumAuth:
         if not username_matches or not password_valid:
             self.record_failed_attempt(ip_address)
             logger.warning(f"Failed login attempt for user '{username}' from IP {ip_address}")
-            return {
-                "success": False,
-                "error": "Invalid username or password"
-            }
+            return {"success": False, "error": "Invalid username or password"}
 
         # Check if 2FA is required
         two_fa_enabled = self.engine.settings.get("two_fa_enabled", False)
@@ -458,7 +453,7 @@ class terrariumAuth:
                 "success": True,
                 "requires_2fa": True,
                 "preauth_token": preauth_token,
-                "message": "2FA code required"
+                "message": "2FA code required",
             }
 
         # Clear failed attempts and create session
@@ -468,7 +463,7 @@ class terrariumAuth:
         return {
             "success": True,
             "session_token": session_token,
-            "message": f"Successfully authenticated as '{username}'"
+            "message": f"Successfully authenticated as '{username}'",
         }
 
     def complete_2fa_authentication(self, username, token, ip_address, preauth_token):
@@ -493,36 +488,26 @@ class terrariumAuth:
         context = self.verify_preauth_context(preauth_token, ip_address)
         if not context:
             logger.warning(f"Invalid or expired pre-auth context for 2FA attempt from IP {ip_address}")
-            return {
-                "success": False,
-                "error": "Invalid or expired authentication session. Please login again."
-            }
+            return {"success": False, "error": "Invalid or expired authentication session. Please login again."}
 
         # Verify username matches pre-auth context
         if context["username"] != username:
             logger.warning(f"Username mismatch in 2FA: expected '{context['username']}', got '{username}'")
             self.invalidate_preauth_context(preauth_token)
-            return {
-                "success": False,
-                "error": "Authentication error. Please login again."
-            }
+            return {"success": False, "error": "Authentication error. Please login again."}
 
         # Check 2FA rate limiting
         if self.check_2fa_rate_limit(preauth_token):
             self.invalidate_preauth_context(preauth_token)
-            return {
-                "success": False,
-                "error": "Too many failed 2FA attempts. Please login again."
-            }
+            return {"success": False, "error": "Too many failed 2FA attempts. Please login again."}
 
         # Verify TOTP token
         if not self.verify_totp_token(token):
             self.record_2fa_failure(preauth_token)
-            logger.warning(f"Invalid 2FA token for user '{username}' from IP {ip_address} (attempt {context['attempts'] + 1})")
-            return {
-                "success": False,
-                "error": "Invalid 2FA code"
-            }
+            logger.warning(
+                f"Invalid 2FA token for user '{username}' from IP {ip_address} (attempt {context['attempts'] + 1})"
+            )
+            return {"success": False, "error": "Invalid 2FA code"}
 
         # Success: invalidate pre-auth context and create session
         self.invalidate_preauth_context(preauth_token)
@@ -532,11 +517,7 @@ class terrariumAuth:
         session["two_fa_verified"] = True
 
         logger.info(f"2FA verification successful for user '{username}'")
-        return {
-            "success": True,
-            "session_token": session_token,
-            "message": "2FA authentication successful"
-        }
+        return {"success": True, "session_token": session_token, "message": "2FA authentication successful"}
 
     def cleanup_expired_sessions(self):
         """

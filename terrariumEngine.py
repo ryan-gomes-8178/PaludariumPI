@@ -2111,7 +2111,8 @@ class terrariumEngine(object):
         else:
             # We are using total() vs sum() as total() will always return a number. https://sqlite.org/lang_aggfunc.html#sumunc
             with orm.db_session():
-                data = db.select("""SELECT
+                data = db.select(
+                    """SELECT
                         TOTAL(total_wattage) AS wattage,
                         TOTAL(total_flow)    AS flow,
                         IFNULL((JulianDay(MAX(off)) - JulianDay(MIN(`on`))) * 24 * 60 * 60,0) AS duration
@@ -2128,7 +2129,8 @@ class terrariumEngine(object):
                                 ON RH2.relay = RH1.relay
                                 AND RH2.timestamp = (SELECT MIN(timestamp) FROM RelayHistory WHERE timestamp > RH1.timestamp AND relay = RH1.relay)
                             WHERE RH1.value > 0
-                        )""")
+                        )"""
+                )
 
                 totals = {"total_watt": data[0][0], "total_flow": data[0][1], "duration": data[0][2]}
                 thread_return[0] = totals
@@ -2235,7 +2237,7 @@ class terrariumEngine(object):
     def _feed_with_tracking(self, feeder_id, feeder, portion):
         """
         Wrapper to feed a feeder and track completion
-        
+
         Args:
             feeder_id: ID of the feeder
             feeder: Feeder instance
@@ -2260,7 +2262,7 @@ class terrariumEngine(object):
 
                     schedule = feeder_db.schedule
                     now = datetime.datetime.now()
-                    
+
                     # Create a time window to account for missed checks
                     # Check from (now - loop_timeout - tolerance) to now
                     # This ensures we don't miss feedings even if the engine is under heavy load
@@ -2276,30 +2278,32 @@ class terrariumEngine(object):
                         scheduled_time_str = feed_config.get("time")
                         if not scheduled_time_str:
                             continue
-                            
+
                         # Parse the scheduled time (format: "HH:MM")
                         try:
                             hour, minute = map(int, scheduled_time_str.split(":"))
                             scheduled_time = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-                            
+
                             # If the scheduled time is in the future (later today), skip it
                             # This handles the case where current time is 23:30 and schedule is 08:00
                             if scheduled_time > now:
                                 continue
-                                
+
                         except (ValueError, AttributeError):
-                            logger.error(f"Invalid time format for feeder {feeder_id} schedule {feed_name}: {scheduled_time_str}")
+                            logger.error(
+                                f"Invalid time format for feeder {feeder_id} schedule {feed_name}: {scheduled_time_str}"
+                            )
                             continue
-                        
+
                         # Check if the scheduled time falls within our window
                         if window_start <= scheduled_time <= now:
                             # Check if we already fed for this schedule recently
                             # Look for any feeding within the duplicate window to avoid duplicates
                             last_history = (
                                 feeder_db.history.filter(
-                                    lambda h: h.timestamp >= scheduled_time - datetime.timedelta(
-                                        minutes=terrariumEngine.__DUPLICATE_FEEDING_WINDOW_MINUTES
-                                    )
+                                    lambda h: h.timestamp
+                                    >= scheduled_time
+                                    - datetime.timedelta(minutes=terrariumEngine.__DUPLICATE_FEEDING_WINDOW_MINUTES)
                                 )
                                 .order_by(orm.desc(FeedingHistory.timestamp))
                                 .first()
@@ -2313,16 +2317,14 @@ class terrariumEngine(object):
                                         continue
                                     # Mark this feeder as being fed
                                     self._feeding_in_progress.add(feeder_id)
-                                
+
                                 portion = feed_config.get(
                                     "portion_size", feeder_db.servo_config.get("portion_size", 1.0)
                                 )
-                                
+
                                 # Run in thread to avoid blocking
                                 threading.Thread(
-                                    target=self._feed_with_tracking,
-                                    args=(feeder_id, feeder, portion),
-                                    daemon=True
+                                    target=self._feed_with_tracking, args=(feeder_id, feeder, portion), daemon=True
                                 ).start()
                 except Exception as e:
                     logger.error(f"Error checking feeder schedule: {e}")

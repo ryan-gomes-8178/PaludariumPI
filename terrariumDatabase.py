@@ -567,7 +567,7 @@ class Sensor(db.Entity):
         measurement = self._get_latest_measurement()
         if measurement is None:
             return True
-        
+
         return measurement.out_of_range
 
     @property
@@ -583,18 +583,16 @@ class Sensor(db.Entity):
         related_objects: bool = False,
     ):
         data = copy.deepcopy(super().to_dict(only, exclude, with_collections, with_lazy, related_objects))
-        
+
         # Fetch measurement once to avoid duplicate queries
         measurement = self._get_latest_measurement()
-        
+
         # Add extra fields
         data["value"] = measurement.value if measurement else None
         data["offset"] = self.offset
         data["error"] = measurement.out_of_range if measurement else True
         data["alarm"] = (
-            False
-            if data["error"] or data["value"] is None
-            else not (self.alarm_min <= data["value"] <= self.alarm_max)
+            False if data["error"] or data["value"] is None else not (self.alarm_min <= data["value"] <= self.alarm_max)
         )
 
         return data
@@ -632,8 +630,7 @@ class Sensor(db.Entity):
             sensor_data.exclude_avg = self.exclude_avg
             if self.__VALUE_MODE == 2:
                 sensor_data.out_of_range = (
-                    sensor_data.value < sensor_data.limit_min
-                    or sensor_data.value > sensor_data.limit_max
+                    sensor_data.value < sensor_data.limit_min or sensor_data.value > sensor_data.limit_max
                 )
             else:
                 sensor_data.out_of_range = out_of_range
@@ -805,15 +802,15 @@ class MonitoringEvent(db.Entity):
 
 class Feeder(db.Entity):
     """Automatic aquarium feeder entity"""
-    
+
     id = orm.PrimaryKey(str, default=terrariumUtils.generate_uuid)
     enclosure = orm.Required(lambda: Enclosure)
     name = orm.Required(str)
     hardware = orm.Required(str)  # GPIO pin number or hardware address
-    
+
     enabled = orm.Optional(bool, default=True)
     notification = orm.Optional(bool, default=True)
-    
+
     # Servo configuration as JSON
     # {
     #   "feed_angle": 90,
@@ -823,38 +820,38 @@ class Feeder(db.Entity):
     #   "portion_size": 1.0
     # }
     servo_config = orm.Required(orm.Json)
-    
+
     # Schedule as JSON
     # {
     #   "morning": {"time": "08:00", "enabled": true, "portion_size": 1.0},
     #   "night": {"time": "20:00", "enabled": true, "portion_size": 1.0}
     # }
     schedule = orm.Required(orm.Json, default={})
-    
+
     # Feeding history
     history = orm.Set("FeedingHistory", cascade_delete=True)
-    
+
     def to_dict(self, only=None, exclude=None, with_collections=False, with_lazy=False, related_objects=False):
         data = copy.deepcopy(super().to_dict(only, exclude, with_collections, with_lazy, related_objects))
         # Replace enclosure ID with enclosure name for display
-        if 'enclosure' in data and self.enclosure:
-            data['enclosure_id'] = data['enclosure']
-            data['enclosure'] = self.enclosure.name
+        if "enclosure" in data and self.enclosure:
+            data["enclosure_id"] = data["enclosure"]
+            data["enclosure"] = self.enclosure.name
         return data
-    
+
     def __repr__(self):
         return f"Feeder '{self.name}' for enclosure '{self.enclosure.name}'"
 
 
 class FeedingHistory(db.Entity):
     """Record of each feeding event"""
-    
+
     feeder = orm.Required("Feeder")
     timestamp = orm.Required(datetime)
     status = orm.Required(str)  # 'success', 'failed', 'partial'
     portion_size = orm.Optional(float, default=0)  # in grams or portions
-    
+
     orm.PrimaryKey(feeder, timestamp)
-    
+
     def __repr__(self):
         return f"Feeding {self.feeder.name} at {self.timestamp} - {self.status}"

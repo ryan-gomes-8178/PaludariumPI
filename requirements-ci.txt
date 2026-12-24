@@ -1,0 +1,17 @@
+# Cross-platform dependencies needed to import + run the pure-Python test suite
+# (tests/) off-Pi. This is the installable subset of requirements.txt; the
+# hardware/Pi-only packages (gpiozero, smbus, smbus2, bluepy, RPi.GPIO, pigpio,
+# pyownet, ...) are NOT installable off-Pi and are replaced by inert stubs in
+# ci/stubs/ (put first on PYTHONPATH in the ci/test job). Keep in sync with
+# requirements.txt's cross-platform entries.
+func_timeout
+retry
+requests
+pydantic
+python-dotenv
+pyotp
+qrcode
+jinja2
+bcrypt
+cryptography
+pytest==8.3.5

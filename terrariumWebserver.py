@@ -113,19 +113,17 @@ class terrariumWebserver(object):
                             err.add_header("WWW-Authenticate", f'Basic realm="{realm}"')
                             return err
                     else:
-                            # If user has a valid session, they're authenticated via session token
-                            if not session_authenticated and (user is None or not check(user, password)):
-                                err = HTTPError(401, text)
-                                err.add_header("WWW-Authenticate", f'Basic realm="{realm}"')
-                                if user is not None or password is not None:
-                                    self.engine.notification.message(
-                                        "authentication_error", {"ip": client_ip, "username": user}, []
-                                    )
-                                    logger.warning(
-                                        f"Incorrect login detected using username '{user}' from ip {client_ip}"
-                                    )
-                                    password = None
-                                return err
+                        # If user has a valid session, they're authenticated via session token
+                        if not session_authenticated and (user is None or not check(user, password)):
+                            err = HTTPError(401, text)
+                            err.add_header("WWW-Authenticate", f'Basic realm="{realm}"')
+                            if user is not None or password is not None:
+                                self.engine.notification.message(
+                                    "authentication_error", {"ip": client_ip, "username": user}, []
+                                )
+                                logger.warning(f"Incorrect login detected using username '{user}' from ip {client_ip}")
+                                password = None
+                            return err
 
                 if request.method.lower() in ["get", "head", "options"]:
                     self.__add_caching_headers(response, request.fullpath)
@@ -314,6 +312,7 @@ class terrariumWebserver(object):
     def _get_nocturnal_eye_stream(self):
         """Return the HLS stream manifest for nocturnal-eye gecko monitoring without authentication"""
         import glob
+
         # Determine allowed CORS origin based on configuration and request
         request_origin = request.headers.get("Origin")
         allowed_origins = self.engine.settings.get("nocturnal_eye_allowed_origins", [])
@@ -372,9 +371,7 @@ class terrariumWebserver(object):
 
             # Convert relative paths to host-relative URLs so clients use the same origin as the manifest
             # This avoids breaking playback when the configured host is not reachable by the client.
-            content = re.sub(
-                r"^(chunk_\d+\.ts)$", "/nocturnal-eye/chunks/\\1", content, flags=re.MULTILINE
-            )
+            content = re.sub(r"^(chunk_\d+\.ts)$", "/nocturnal-eye/chunks/\\1", content, flags=re.MULTILINE)
 
             return content
         except Exception as e:
@@ -502,7 +499,7 @@ class terrariumWebserver(object):
 
         # Add API including all the CRUD urls
         self.api.routes(self.bottle)
-        
+
         # Add Authentication API routes
         self.auth_api.routes(self.bottle)
 
@@ -709,7 +706,9 @@ class terrariumWebsocket(object):
         # Fallback to (existing) basic auth cookie when 2FA is not enabled
         if not two_fa_enabled and not cookie_authenticated:
             try:
-                cookie_data = json.loads(request.get_cookie("auth", secret=self.webserver.cookie_secret) or "[null, null]")
+                cookie_data = json.loads(
+                    request.get_cookie("auth", secret=self.webserver.cookie_secret) or "[null, null]"
+                )
                 if cookie_data is not None:
                     cookie_authenticated = self.webserver.engine.authenticate(cookie_data[0], cookie_data[1])
             except Exception as ex:
