@@ -59,14 +59,16 @@ class terrariumAuthAPI:
         bottle_app.route("/api/auth/2fa/setup", method="GET", callback=self.setup_2fa, name="api:auth_2fa_setup")
 
         # GET /api/auth/verify - Verify current session
-        bottle_app.route("/api/auth/verify", method="GET", callback=self.verify_session, name="api:auth_verify")
+        bottle_app.route(
+            "/api/auth/verify", method=["GET", "POST"], callback=self.verify_session, name="api:auth_verify"
+        )
 
         # GET /api/auth/notifications - Get notification settings (stub for UI compatibility)
         bottle_app.route(
             "/api/auth/notifications", method="GET", callback=self.get_notifications, name="api:auth_notifications"
         )
 
-    def __get_client_ip(self):
+    def get_client_ip(self):
         """
         Get client IP address, safely handling reverse proxy headers.
 
@@ -105,7 +107,7 @@ class terrariumAuthAPI:
         remote_addr = request.remote_addr
 
         # Only trust X-Forwarded-Proto when the immediate peer is a trusted proxy,
-        # similar to how __get_client_ip handles X-Real-Ip and X-Forwarded-For.
+        # similar to how get_client_ip handles X-Real-Ip and X-Forwarded-For.
         if remote_addr in self.trusted_proxies:
             forwarded_proto = request.headers.get("X-Forwarded-Proto", "").lower()
             if forwarded_proto == "https":
@@ -149,7 +151,7 @@ class terrariumAuthAPI:
                 return {"success": False, "error": "Username and password are required"}
 
             # Get client IP for rate limiting
-            client_ip = self.__get_client_ip()
+            client_ip = self.get_client_ip()
 
             # Attempt authentication
             result = self.auth.authenticate(username, password, client_ip)
@@ -162,7 +164,7 @@ class terrariumAuthAPI:
                     response.set_cookie(
                         "session_token",
                         result["session_token"],
-                        max_age=3600,  # 1 hour
+                        max_age=self.auth.SESSION_TIMEOUT,  # 1 hour
                         path="/",
                         httponly=True,  # Prevent JavaScript access
                         secure=is_https,  # Only set secure flag for HTTPS
@@ -233,7 +235,7 @@ class terrariumAuthAPI:
                 return {"success": False, "error": "TOTP code must be 6 digits"}
 
             # Get client IP
-            client_ip = self.__get_client_ip()
+            client_ip = self.get_client_ip()
 
             # Verify 2FA with pre-auth token
             result = self.auth.complete_2fa_authentication(username, totp_code, client_ip, preauth_token)
@@ -245,7 +247,7 @@ class terrariumAuthAPI:
                 response.set_cookie(
                     "session_token",
                     result["session_token"],
-                    max_age=3600,  # 1 hour
+                    max_age=self.auth.SESSION_TIMEOUT,  # 1 hour
                     path="/",
                     httponly=True,
                     secure=is_https,
@@ -286,6 +288,7 @@ class terrariumAuthAPI:
                 response.delete_cookie("session_token", path="/")
                 logger.info("User logged out successfully")
 
+            response.delete_cookie("auth", path="/")
             response.status = 200
             return {"success": True, "message": "Logged out successfully"}
 
@@ -317,7 +320,7 @@ class terrariumAuthAPI:
                 response.status = 401
                 return {"success": False, "error": "Authentication required"}
 
-            client_ip = self.__get_client_ip()
+            client_ip = self.get_client_ip()
             session = self.auth.verify_session(session_token, client_ip)
 
             if not session:
@@ -349,8 +352,7 @@ class terrariumAuthAPI:
 
     def verify_session(self):
         """
-        GET /api/auth/verify
-        Verify current session is valid.
+        GET checks the session. POST records dashboard activity and renews the cookie.
 
         Response:
         {
@@ -365,12 +367,28 @@ class terrariumAuthAPI:
                 response.status = 401
                 return {"authenticated": False, "message": "No active session"}
 
-            client_ip = self.__get_client_ip()
-            session = self.auth.verify_session(session_token, client_ip)
+            client_ip = self.get_client_ip()
+            touch = request.method == "POST"
+            session = self.auth.verify_session(session_token, client_ip, touch=touch)
 
             if session:
+                if touch:
+                    response.set_cookie(
+                        "session_token",
+                        session_token,
+                        max_age=self.auth.SESSION_TIMEOUT,
+                        path="/",
+                        httponly=True,
+                        secure=self.__is_https(),
+                        samesite="Strict",
+                    )
                 response.status = 200
-                return {"authenticated": True, "username": session.get("username"), "message": "Session valid"}
+                return {
+                    "authenticated": True,
+                    "username": session["username"],
+                    "message": "Session valid",
+                    "remaining": self.auth.remaining_seconds(session),
+                }
             else:
                 response.status = 401
                 return {"authenticated": False, "message": "Invalid or expired session"}

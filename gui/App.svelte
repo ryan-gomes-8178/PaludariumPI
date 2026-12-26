@@ -81,7 +81,7 @@
     systemReboot,
     systemShutdown,
   } from './providers/api';
-  import { isAuthenticated, loginModal } from './stores/authentication';
+  import { isAuthenticated, loginModal, startSession } from './stores/authentication';
   import { timer } from './stores/timer';
 
   import SidebarNavTree from './user-controls/SidebarNavTree.svelte';
@@ -129,7 +129,7 @@
   let showAnniversary = false;
 
   $isDay = !settings.is_night;
-  $isAuthenticated = settings.logged_in;
+  onMount(() => startSession(settings));
 
   const anniversary = () => {
     const count = 500,

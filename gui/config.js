@@ -1,7 +1,5 @@
 import { get } from 'svelte/store';
 import { Config } from '@keenmate/svelte-adminlte';
-import { isAuthenticated } from './stores/authentication';
-import { default as currentUserStore } from './stores/current-user';
 
 const custom = {
   ContactEmail: 'tp@theyosh.nl',
@@ -18,11 +16,6 @@ export const getCustomConfig = (extra) => {
     ...extra,
   };
   Config.set(settings);
-
-  if (settings.logged_in && settings.username) {
-    isAuthenticated.set(true);
-    currentUserStore.set(settings.username);
-  }
 
   return get(Config);
 };
