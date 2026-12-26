@@ -1,0 +1,48 @@
+name: EDEN Core release
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test isolated application
+        run: |
+          bash -n deploy/release.sh
+          python -m pip install -r requirements-ci.txt
+          PYTHONPATH=ci/stubs:. python -m pytest tests -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile locked frontend
+        run: |
+          npm ci --legacy-peer-deps --no-audit --no-fund
+          bash gui/patch.sh
+          npm run build
+          test -s public/main.js
+      - name: Assemble immutable candidate
+        run: |
+          mkdir package
+          cp deploy/release.sh package/
+          cp -r public package/
+          echo "$GITHUB_SHA" > package/REVISION
+          cd package
+          find . -type f ! -name SHA256SUMS ! -name "*.pyc" -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: core-${{ github.sha }}
+          path: package/
+          retention-days: 14
