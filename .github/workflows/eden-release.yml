@@ -28,10 +28,7 @@ jobs:
           node-version: '22'
       - name: Compile locked frontend
         run: |
-          npm ci --legacy-peer-deps --no-audit --no-fund
-          bash gui/patch.sh
-          npm run build
-          test -s public/main.js
+          bash deploy/build-dashboard.sh "$PWD" "$GITHUB_SHA"
       - name: Assemble immutable candidate
         run: |
           mkdir package

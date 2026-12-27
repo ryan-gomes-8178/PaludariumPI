@@ -19,8 +19,8 @@
 #   6. If post-promote health never comes up, AUTO-ROLLBACK: overlay the previous SHA back
 #      and re-verify. Emit one machine-readable RESULT= line for the agent to parse.
 #
-# INVARIANTS: data/ (DB + settings), log/, venv/, submodules, and untracked files are
-# NEVER modified by this script. A bad SHA can only ever be reverted, never stranded.
+# The generated public/ tree is replaced as a unit and restored on rollback.
+# Application data and operator settings stay in place.
 #
 # The port is DB-configured (engine.settings["port"], observed 8090) so a separate-port
 # "smoke boot" isn't possible; the safety net is build-gate + post-promote health + rollback.
@@ -66,7 +66,16 @@ say "preflight: DB + git repo + origin"
 ORIGIN="$(git -C "$LIVE_DIR" remote get-url origin 2>/dev/null || true)"
 [ "$ORIGIN" = "$ORIGIN_URL" ] || die "unexpected origin '$ORIGIN' (expected $ORIGIN_URL)"
 PREV_SHA="$(git -C "$LIVE_DIR" rev-parse HEAD)" || die "cannot read live HEAD"
-say "live HEAD (rollback target) = $PREV_SHA"
+# Archive overlays don't move HEAD. Remember the last verified deployment.
+if [ -f "$LIVE_DIR/.deployed-revision" ]; then
+  PREV_SHA=$(cat "$LIVE_DIR/.deployed-revision")
+else
+  # Bootstrap installations that used the earlier archive-only deployer.
+  logged=$(sed -nE 's/^.*DEPLOY OK .*live healthy on ([0-9a-f]{40})$/\1/p' "$DEPLOY_LOG" | tail -1)
+  PREV_SHA=${logged:-$PREV_SHA}
+fi
+[[ "$PREV_SHA" =~ ^[0-9a-f]{40}$ ]] && git -C "$LIVE_DIR" cat-file -e "$PREV_SHA^{commit}" || die "invalid rollback revision"
+say "rollback target = $PREV_SHA"
 
 if [ "$DRY_RUN" != "1" ]; then
   live_healthy || die "live service NOT healthy before deploy — aborting to avoid worsening a bad state"
@@ -110,6 +119,21 @@ if [ "$gate_fail" = "1" ]; then
   rm -rf "$STAGE_DIR"
   echo "RESULT=BUILD_FAIL sha=$TARGET prev=$PREV_SHA"; exit 2
 fi
+say "building dashboard for $TARGET in staging"
+# Keep npm's many small writes off the controller's SD card.
+build_ui() (
+  work=$(mktemp -d /dev/shm/paludarium.XXXXXXXX) || exit 1
+  trap 'rm -rf "$work"' EXIT
+  git -C "$LIVE_DIR" archive "$TARGET" | tar -x -C "$work" || exit 1
+  nice -n 10 bash "$work/deploy/build-dashboard.sh" "$work" "$TARGET" || exit 1
+  mkdir -p "$STAGE_DIR/ui" &&
+    cp -a "$work/public" "$STAGE_DIR/ui/" &&
+    cp "$work/public/main.js" "$STAGE_DIR/expected.js"
+)
+if ! build_ui >>"$DEPLOY_LOG" 2>&1; then
+  say "dashboard build failed; live files unchanged"
+  echo "RESULT=BUILD_FAIL sha=$TARGET prev=$PREV_SHA"; exit 2
+fi
 say "build gate PASSED"
 
 # ------------------------------------------------------------------ 4. DRY_RUN stops here
@@ -130,19 +154,37 @@ fi
 # restore the Bluetooth capability the pip refresh can strip (same as install.sh/rebuild)
 ( cd "$LIVE_DIR" && find venv/ -name 'bluepy*-helper' -exec sudo setcap 'cap_net_raw,cap_net_admin+eip' {} \; ) 2>/dev/null || true
 
+# Keep the old UI outside the staging tree so failed rollback evidence survives.
+UI_BACKUP=$(mktemp -d "$LIVE_DIR/.ui-backup.XXXXXXXX")
+mv "$LIVE_DIR/public" "$UI_BACKUP/public"
+if ! mv "$STAGE_DIR/ui/public" "$LIVE_DIR/public"; then
+  mv "$UI_BACKUP/public" "$LIVE_DIR/public"
+  die "dashboard promotion failed"
+fi
+dashboard_healthy() {
+  local base="http://127.0.0.1:${LIVE_PORT}"
+  curl -fsS -m 10 "$base/" > "$STAGE_DIR/served.html" &&
+    grep -Fq "main.js?v=$TARGET" "$STAGE_DIR/served.html" &&
+    curl -fsS -m 20 "$base/main.js?v=$TARGET" | cmp -s "$STAGE_DIR/expected.js" -
+}
 say "restarting $SERVICE"
-sudo systemctl restart "$SERVICE" || die "service restart failed"
+restarted=0
+sudo systemctl restart "$SERVICE" && restarted=1
 
 # ------------------------------------------------------------------ 6. verify health, else ROLLBACK
 say "verifying live health on :$LIVE_PORT"
 ok=0
 deadline=$(( SECONDS + HEALTH_WAIT ))
 while [ "$SECONDS" -lt "$deadline" ]; do
-  if live_healthy; then ok=1; break; fi
+  if [ "$restarted" = 0 ]; then break; fi
+  if live_healthy && dashboard_healthy; then ok=1; break; fi
   sleep "$HEALTH_RETRY"
 done
 
 if [ "$ok" = "1" ]; then
+  echo "$TARGET" > "$LIVE_DIR/.deployed-revision.tmp"
+  mv "$LIVE_DIR/.deployed-revision.tmp" "$LIVE_DIR/.deployed-revision"
+  rm -rf "$UI_BACKUP"
   say "DEPLOY OK — live healthy on $TARGET"
   rm -rf "$STAGE_DIR"
   echo "RESULT=OK sha=$TARGET prev=$PREV_SHA"; exit 0
@@ -151,6 +193,9 @@ fi
 say "post-promote health FAILED"
 if [ "$ROLLBACK_ON_FAIL" = "1" ]; then
   say "auto-rolling back to $PREV_SHA"
+  mv "$LIVE_DIR/public" "$STAGE_DIR/rejected-ui"
+  mv "$UI_BACKUP/public" "$LIVE_DIR/public"
+  rmdir "$UI_BACKUP"
   git -C "$LIVE_DIR" archive "$PREV_SHA" | tar -x -C "$LIVE_DIR" || die "rollback overlay failed"
   ( cd "$LIVE_DIR" && find venv/ -name 'bluepy*-helper' -exec sudo setcap 'cap_net_raw,cap_net_admin+eip' {} \; ) 2>/dev/null || true
   sudo systemctl restart "$SERVICE" || say "rollback restart failed — MANUAL INTERVENTION NEEDED"
