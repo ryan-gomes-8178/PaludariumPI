@@ -15,3 +15,4 @@ jinja2
 bcrypt
 cryptography
 pytest==8.3.5
+pywemo==2.1.2
