@@ -119,19 +119,24 @@ if [ "$gate_fail" = "1" ]; then
   rm -rf "$STAGE_DIR"
   echo "RESULT=BUILD_FAIL sha=$TARGET prev=$PREV_SHA"; exit 2
 fi
-say "building dashboard for $TARGET in staging"
-# Keep npm's many small writes off the controller's SD card.
-build_ui() (
-  work=$(mktemp -d /dev/shm/paludarium.XXXXXXXX) || exit 1
-  trap 'rm -rf "$work"' EXIT
-  git -C "$LIVE_DIR" archive "$TARGET" | tar -x -C "$work" || exit 1
-  nice -n 10 bash "$work/deploy/build-dashboard.sh" "$work" "$TARGET" || exit 1
-  mkdir -p "$STAGE_DIR/ui" &&
-    cp -a "$work/public" "$STAGE_DIR/ui/" &&
-    cp "$work/public/main.js" "$STAGE_DIR/expected.js"
-)
-if ! build_ui >>"$DEPLOY_LOG" 2>&1; then
-  say "dashboard build failed; live files unchanged"
+say "checking CI dashboard for $TARGET"
+# The scheduler retries if the main workflow is still preparing this revision.
+stage_ui() {
+  local ui_commit
+  git -C "$LIVE_DIR" fetch --quiet --no-tags origin refs/heads/pi-dashboard || return 1
+  ui_commit=$(git -C "$LIVE_DIR" rev-parse FETCH_HEAD) || return 1
+  [ "$(git -C "$LIVE_DIR" show "$ui_commit:REVISION")" = "$TARGET" ] || return 1
+  mkdir "$STAGE_DIR/ui" || return 1
+  git -C "$LIVE_DIR" archive "$ui_commit" public | tar -x -C "$STAGE_DIR/ui" || return 1
+  local ui="$STAGE_DIR/ui/public"
+  test -z "$(find "$ui" -type l -print -quit)" &&
+    grep -Fq "main.js?v=$TARGET" "$ui/index.html" &&
+    grep -Fq "main.css?v=$TARGET" "$ui/index.html" &&
+    test -s "$ui/main.css" && test -s "$ui/main.js" &&
+    cp "$ui/main.js" "$STAGE_DIR/expected.js"
+}
+if ! stage_ui >>"$DEPLOY_LOG" 2>&1; then
+  say "matching CI dashboard unavailable; live files unchanged"
   echo "RESULT=BUILD_FAIL sha=$TARGET prev=$PREV_SHA"; exit 2
 fi
 say "build gate PASSED"

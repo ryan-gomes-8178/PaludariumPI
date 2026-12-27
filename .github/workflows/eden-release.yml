@@ -21,6 +21,8 @@ jobs:
       - name: Test isolated application
         run: |
           bash -n deploy/release.sh
+          bash -n deploy/pi-deploy.sh
+          bash deploy/test-dashboard.sh
           python -m pip install -r requirements-ci.txt
           PYTHONPATH=ci/stubs:. python -m pytest tests -q
       - uses: actions/setup-node@v4
@@ -43,3 +45,34 @@ jobs:
           name: core-${{ github.sha }}
           path: package/
           retention-days: 14
+  publish-dashboard:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish-pi-dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-${{ github.sha }}
+          path: candidate
+      - name: Publish verified static files for the scheduled Pi job
+        run: |
+          (cd candidate && sha256sum --quiet -c SHA256SUMS)
+          test "$(cat candidate/REVISION)" = "$GITHUB_SHA"
+          test -z "$(find candidate/public -type l -print -quit)"
+          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+            echo "Superseded by a newer main revision"
+            exit 0
+          fi
+          parents=()
+          if git ls-remote --exit-code origin refs/heads/pi-dashboard | grep -q pi-dashboard; then
+            git fetch --depth=1 origin refs/heads/pi-dashboard
+            parents=(-p "$(git rev-parse FETCH_HEAD)")
+          fi
+          export GIT_INDEX_FILE="$RUNNER_TEMP/dashboard.index"
+          git --work-tree="$PWD/candidate" add -f -- public REVISION
+          commit=$(git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit-tree "$(git write-tree)" "${parents[@]}" -m "Dashboard for $GITHUB_SHA")
+          git push origin "$commit:refs/heads/pi-dashboard"
