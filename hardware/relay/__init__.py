@@ -41,6 +41,7 @@ class terrariumRelay(object):
 
     _CACHE_TIMEOUT = 30
     _UPDATE_TIME_OUT = 10
+    _LOAD_TIME_OUT = _UPDATE_TIME_OUT
 
     @classproperty
     def available_hardware(__cls__):
@@ -100,7 +101,7 @@ class terrariumRelay(object):
         hardware = self.__relay_cache.get_data(hardware_cache_key)
         if hardware is None:
             try:
-                hardware = func_timeout(self._UPDATE_TIME_OUT, self._load_hardware)
+                hardware = func_timeout(self._LOAD_TIME_OUT, self._load_hardware)
 
                 if hardware is None:
                     raise terrariumRelayLoadingException(f"Could not load hardware for relay {self}: Unknown error")
@@ -108,7 +109,7 @@ class terrariumRelay(object):
                 self.__relay_cache.set_data(hardware_cache_key, hardware, -1)
             except FunctionTimedOut:
                 raise terrariumRelayLoadingException(
-                    f"Could not load hardware for relay {self}: Timed out after {self._UPDATE_TIME_OUT} seconds."
+                    f"Could not load hardware for relay {self}: Timed out after {self._LOAD_TIME_OUT} seconds."
                 )
             except Exception as ex:
                 raise terrariumRelayLoadingException(f"Could not load hardware for relay {self}: {ex}")

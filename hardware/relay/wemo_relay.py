@@ -9,6 +9,8 @@ from hashlib import md5
 class terrariumRelayWeMo(terrariumRelay):
     HARDWARE = "wemo"
     NAME = "WEMO Smart plug"
+    # PyWeMo downloads multiple service descriptions on first connection.
+    _LOAD_TIME_OUT = 75
 
     # This will update the device based in mac address
     def load_hardware(self) -> None:
