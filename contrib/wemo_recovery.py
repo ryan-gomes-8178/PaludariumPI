@@ -35,9 +35,7 @@ def connect(ip):
 def configure(path, device):
     # Match the existing relay driver's ID calculation exactly.
     relay_id = md5(f"wemo{device.mac.lower()}".encode()).hexdigest()
-    with closing(
-        sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=rw", uri=True)
-    ) as db:
+    with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=rw", uri=True)) as db:
         fd, backup = mkstemp(dir=path.parent, prefix="wemo-", suffix=".db.bak")
         os.close(fd)
         with closing(sqlite3.connect(backup)) as copy:
@@ -84,9 +82,7 @@ def run(args):
             if not password:
                 raise ValueError("Empty password")
             device.setup(ssid=args.setup, password=password)
-            print(
-                "Setup submitted. Check router association and verify again by reserved IP and MAC."
-            )
+            print("Setup submitted. Check router association and verify again by reserved IP and MAC.")
             return
         state = int(device.basicevent.GetBinaryState()["BinaryState"].split("|")[0])
         if state not in (0, 1, 8) or (args.ip and device.host != args.ip):

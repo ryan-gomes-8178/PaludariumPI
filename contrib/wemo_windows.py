@@ -45,11 +45,7 @@ def networks(interface):
 def find_ap(interface):
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
-        names = [
-            n
-            for n in networks(interface)
-            if re.fullmatch(r"WeMo[.\-][A-Za-z0-9_.-]{1,27}", n, re.I)
-        ]
+        names = [n for n in networks(interface) if re.fullmatch(r"WeMo[.\-][A-Za-z0-9_.-]{1,27}", n, re.I)]
         if len(names) > 1:
             raise RuntimeError("Multiple WeMo networks")
         if names:
@@ -135,9 +131,7 @@ def provision(args, password):
                         raise
                     time.sleep(3)
             for _ in range(4):
-                entries = (
-                    device.get_service("WiFiSetup").GetApList()["ApList"].splitlines()
-                )
+                entries = device.get_service("WiFiSetup").GetApList()["ApList"].splitlines()
                 if any(
                     x.strip().rstrip(",").startswith(args.target + "|")
                     and x.strip().rstrip(",").endswith("|WPA2PSK/AES")
@@ -159,9 +153,7 @@ def run(args):
     if current(args.interface) != args.home:
         raise RuntimeError("Start on the return network")
     profiles = wlan("show", "profiles", "interface=" + args.interface)
-    if not any(
-        line.partition(":")[2].strip() == args.home for line in profiles.splitlines()
-    ):
+    if not any(line.partition(":")[2].strip() == args.home for line in profiles.splitlines()):
         raise RuntimeError("Return profile unavailable")
     if args.check:
         print("Connected to", args.home, "on", args.interface)
@@ -191,10 +183,7 @@ def run(args):
         if d.get_state(True) != 1 or not hasattr(d.basicevent, "ReSetup"):
             raise RuntimeError("Expected an ON plug with Wi-Fi reset support")
         print("Wi-Fi-only reset:", d.name, d.mac, d.firmware_version)
-        if (
-            input("Type RESET WIFI to proceed or press Enter to cancel: ")
-            != "RESET WIFI"
-        ):
+        if input("Type RESET WIFI to proceed or press Enter to cancel: ") != "RESET WIFI":
             return
     fd, path = tempfile.mkstemp(prefix="wemo-reconnect-")
     os.close(fd)
@@ -226,7 +215,7 @@ def main():
         path, interface, home = sys.argv[2:]
         marker = Path(path)
         if marker.parent != Path(tempfile.gettempdir()) or not re.fullmatch(
-            r"wemo-reconnect-[a-z0-9_]+", marker.name
+            r"wemo-reconnect-[A-Za-z0-9_]+", marker.name
         ):
             return
         for _ in range(240):
@@ -241,9 +230,7 @@ def main():
     parser.add_argument("--home", required=True)
     parser.add_argument("--target", required=True)
     parser.add_argument("--mac", required=True, type=mac)
-    parser.add_argument(
-        "--reset-ip", help="Optional Wi-Fi-only reset of an identified, powered-on plug"
-    )
+    parser.add_argument("--reset-ip", help="Optional Wi-Fi-only reset of an identified, powered-on plug")
     parser.add_argument("--check", action="store_true", help="Read-only preflight")
     args = parser.parse_args()
     try:

@@ -30,12 +30,7 @@ def plug(monkeypatch):
 
 
 def options(**changes):
-    return Namespace(
-        **dict(
-            dict(ip=Plug.host, mac="001122aabbcc", setup=None, configure=None),
-            **changes
-        )
-    )
+    return Namespace(**dict(dict(ip=Plug.host, mac="001122aabbcc", setup=None, configure=None), **changes))
 
 
 def test_discover(plug, capsys):
@@ -64,9 +59,7 @@ def test_mapping(plug, tmp_path, case):
         db.execute("CREATE TABLE Relay(id PRIMARY KEY, hardware, name, address)")
         db.execute("INSERT INTO Relay VALUES (?, 'wemo', 'Test', 'old')", (relay,))
         if case == "conflict":
-            db.execute(
-                "INSERT INTO Relay VALUES ('second','wemo','Other',?)", (plug.host,)
-            )
+            db.execute("INSERT INTO Relay VALUES ('second','wemo','Other',?)", (plug.host,))
     if case == "no_state":
         plug.basicevent.GetBinaryState.return_value = {}
     if case == "ok":

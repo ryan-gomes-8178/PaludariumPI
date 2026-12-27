@@ -31,9 +31,7 @@ def args(monkeypatch, tmp_path):
 def test_restores_home(args, monkeypatch, fail):
     restore = Mock()
     monkeypatch.setattr(win, "restore", restore)
-    monkeypatch.setattr(
-        win, "provision", Mock(side_effect=TimeoutError if fail else None)
-    )
+    monkeypatch.setattr(win, "provision", Mock(side_effect=TimeoutError if fail else None))
     if fail:
         with pytest.raises(TimeoutError):
             win.run(args)
@@ -52,9 +50,7 @@ def test_multiple_plugs(args, monkeypatch):
 @pytest.mark.parametrize("wrong", [True, False])
 def test_setup_identity_and_cleanup(args, monkeypatch, wrong):
     device = Mock(mac="112233445566" if wrong else args.mac)
-    device.get_service.return_value.GetApList.return_value = {
-        "ApList": "Test|1|33|WPA2PSK/AES,"
-    }
+    device.get_service.return_value.GetApList.return_value = {"ApList": "Test|1|33|WPA2PSK/AES,"}
     monkeypatch.setattr(win, "connect", lambda _: device)
     monkeypatch.setattr(win, "networks", lambda _: ["WeMo.Mini.111"])
     monkeypatch.setattr(win, "current", lambda _: "WeMo.Mini.111")
@@ -79,3 +75,17 @@ def test_cancel_reset(args, monkeypatch):
     win.run(args)
     device.reset.assert_not_called()
     win.subprocess.Popen.assert_not_called()
+
+
+@pytest.mark.parametrize("name,allowed", [("wemo-reconnect-Ab9_z", True), ("other-Ab9_z", False)])
+def test_watchdog_marker(args, tmp_path, monkeypatch, name, allowed):
+    marker = tmp_path / name
+    marker.touch()
+    restore = Mock()
+    monkeypatch.setattr(win, "restore", restore)
+    monkeypatch.setattr(win.sys, "argv", ["tool", "--restore", str(marker), args.interface, args.home])
+    win.main()
+    if allowed:
+        restore.assert_called_once_with(args.interface, args.home, marker)
+    else:
+        restore.assert_not_called()
