@@ -25,3 +25,23 @@ on an independent connection. The tool never resets or switches a relay.
    the original mapping before proceeding. Restart the service and verify the
    same appliance and state in the application. If necessary restore the backup
    with SQLite's .restore while stopped.
+
+## Single-adapter Windows setup
+
+On English-language Windows with Python 3.10+ and the pinned PyWeMo installed,
+start on the saved return network. Use the device MAC reported by PyWeMo.
+
+```powershell
+python contrib/wemo_windows.py --home RETURN_SSID --target IOT_SSID --mac DEVICE_MAC --reset-ip OLD_IP --check
+```
+
+Remove `--check` to run. Enter the target password in the hidden prompt.
+Only confirm a Wi-Fi reset after verifying firmware support, setup AP range
+and safe downtime. If already in setup mode, omit both `--reset-ip` and
+`--check`. The script expects one open WeMo setup SSID, the device at
+10.22.22.1 and a WPA2/AES target. Keep the PC awake. The script removes its
+temporary profile on normal completion or handled errors and reconnects to
+the saved network. A separate process tries to reconnect after four minutes
+if the main process stalls. If recovery fails, select the saved network
+manually. Verify association and state as in step 3 above before editing the
+application. A failed setup can leave the plug waiting for provisioning.
