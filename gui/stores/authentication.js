@@ -12,17 +12,72 @@ export const showLogin = () => {
   get(loginModal).show();
 };
 
+let timer;
+let generation = 0;
+let lastTouch = 0;
+
+function clearSession() {
+  generation++;
+  clearTimeout(timer);
+  credentials.set(null);
+  currentUserStore.set(null);
+  isAuthenticated.set(false);
+  websocket.set({ type: 'client_init', auth: '' });
+}
+
+// Only deliberate input extends the session. Timer and wake-up checks are passive.
+async function checkSession(touch) {
+  const id = ++generation;
+  if (touch) lastTouch = Date.now();
+  try {
+    const response = await fetch('/api/auth/verify', { method: touch ? 'POST' : 'GET', cache: 'no-store' });
+    if (id !== generation) return;
+    if (response.status === 401) return clearSession();
+    if (!response.ok) throw new Error('Session check failed');
+    const session = await response.json();
+    if (id !== generation) return;
+    if (!session.authenticated) return clearSession();
+    currentUserStore.set(session.username);
+    isAuthenticated.set(true);
+    clearTimeout(timer);
+    timer = setTimeout(() => checkSession(false), session.remaining * 1000 + 100);
+  } catch {
+    if (id !== generation) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => checkSession(false), 15000);
+  }
+}
+
+export function startSession(settings) {
+  if (settings.logged_in) {
+    currentUserStore.set(settings.username);
+    isAuthenticated.set(true);
+    if (settings.session_login) checkSession(true);
+  }
+  const activity = (event) => {
+    if (event.isTrusted && get(isAuthenticated) && lastTouch && Date.now() - lastTouch >= 15000) {
+      checkSession(true);
+    }
+  };
+  const wake = () => {
+    if (!document.hidden && lastTouch && get(isAuthenticated)) checkSession(false);
+  };
+  const events = ['pointerdown', 'keydown', 'wheel'];
+  events.forEach((name) => window.addEventListener(name, activity, { passive: true }));
+  document.addEventListener('visibilitychange', wake);
+  return () => {
+    generation++;
+    clearTimeout(timer);
+    events.forEach((name) => window.removeEventListener(name, activity));
+    document.removeEventListener('visibilitychange', wake);
+  };
+}
+
 const finalizeLogin = (username) => {
   currentUserStore.set(username);
   credentials.set(null);
-  try {
-    websocket.set({ type: 'client_init', auth: '' });
-  } catch (e) {
-    /* empty */
-  }
-  setTimeout(function () {
-    isAuthenticated.set(true);
-  }, 1000);
+  isAuthenticated.set(true);
+  checkSession(true);
 };
 
 export const doLogin = async (username, password) => {
@@ -50,17 +105,12 @@ export const doLogin2fa = async (username, totp_code, preauth_token) => {
   return result;
 };
 
-export const doLogout = () => {
-  // Delete all cookies....
-  document.cookie.split(';').forEach(function (c) {
-    document.cookie = c.trim().split('=')[0] + '=;' + 'expires=Thu, 01 Jan 1970 00:00:00 UTC;';
-  });
-
-  websocket.set({ type: 'client_init', auth: '' });
-  credentials.set({});
-  currentUserStore.set(null);
-
-  setTimeout(function () {
-    isAuthenticated.set(false);
-  }, 500);
+export const doLogout = async () => {
+  try {
+    const response = await fetch('/api/logout', { method: 'POST' });
+    if (!response.ok) throw new Error('Logout failed');
+    clearSession();
+  } catch {
+    window.alert('Could not sign out. Check your connection and try again.');
+  }
 };

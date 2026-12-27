@@ -74,8 +74,7 @@ class terrariumWebserver(object):
 
     # Custom HTTP authentication routine. This way there is an option to optional secure the hole web interface
     def _get_client_ip(self):
-        real_ip = request.get_header("X-Real-Ip")
-        return request.remote_addr if real_ip is None else real_ip
+        return self.auth_api.get_client_ip()
 
     def __auth_basic(self, check, required: bool, realm: str = "private", text: str = "Access denied"):
         """Callback decorator to require HTTP auth (basic).
@@ -172,17 +171,20 @@ class terrariumWebserver(object):
 
             return units
 
-        authenticated = False
+        token = request.get_cookie("session_token")
+        session = self.engine.auth.verify_session(token, self._get_client_ip()) if token else None
+        authenticated = session is not None
         try:
-            cookie_data = json.loads(request.get_cookie("auth", secret=self.cookie_secret) or "[null, null]")
-            if cookie_data is not None:
-                authenticated = self.engine.authenticate(cookie_data[0], cookie_data[1])
+            if not authenticated and not terrariumUtils.is_true(self.engine.settings.get("two_fa_enabled", False)):
+                user, password = json.loads(request.get_cookie("auth", secret=self.cookie_secret) or "[null, null]")
+                authenticated = self.engine.authenticate(user, password)
         except Exception as ex:
             # Some strange cookie error when cleared... we can ignore that
             logger.debug(f"Clear cookie issue: {ex}")
 
         # Variables
         variables = {
+            "session_login": session is not None,
             "authenticated": int(self.engine.settings["always_authenticate"]) == -1 or authenticated,
             "username": self.engine.settings["username"],
             "lang": self.engine.active_language.replace("_", "-"),
@@ -239,6 +241,7 @@ class terrariumWebserver(object):
             page_name = page.name
 
         variables = self.__template_variables(page_name)
+        response.set_header("Cache-Control", "private, no-store")
         variables["ajax"] = request.is_ajax
 
         response.content_type = "text/html; charset=UTF-8"
@@ -700,6 +703,10 @@ class terrariumWebsocket(object):
                 session = self.webserver.engine.auth.verify_session(session_token, client_ip)
                 if session is not None:
                     cookie_authenticated = True
+                    # Connection dictionaries can appear in debug logs. Keep the token out of their repr.
+                    connection["session_valid"] = lambda: (
+                        self.webserver.engine.auth.verify_session(session_token, client_ip) is not None
+                    )
             except Exception as ex:
                 logger.debug(f"Invalid session token during websocket auth: {ex}")
 
@@ -779,11 +786,15 @@ class terrariumWebsocket(object):
         # Loop over all the clients
         for client in clients:
             if connection is None or connection == client:
-                if "logline" == message["type"] and not client["authenticated"]:
-                    # Clean the logline message. Keep date and type for web indicators
-                    message["data"] = message["data"][0:36].strip()
+                outgoing = message
+                if message["type"] == "logline":
+                    if client.get("session_valid") and client["authenticated"]:
+                        client["authenticated"] = client["session_valid"]()
+                    if not client["authenticated"]:
+                        # Keep only date and type for the web indicators.
+                        outgoing = {**message, "data": message["data"][:36].strip()}
 
-                client["messages"].put(message)
+                client["messages"].put(outgoing)
             # If more then 50 messages in queue, looks like connection is gone and remove the queue from the list
             if client["messages"].qsize() > 50:
                 logger.debug(

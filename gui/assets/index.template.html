@@ -41,7 +41,8 @@
       	device   : '{{ device }}',
       	profile  : '{{ profile_image }}',
       	favicon  : '{{ favicon }}',
-      	logged_in : {% if authenticated %}true{% else %}false{% endif %},
+        session_login : {% if session_login %}true{% else %}false{% endif %},
+        logged_in : {% if authenticated %}true{% else %}false{% endif %},
       	{% if authenticated %}username: '{{ username }}', {% endif %}
       	docker: {{ docker }},
       	gitversion: '{% if authenticated %}{{gitversion}}{% endif %}',

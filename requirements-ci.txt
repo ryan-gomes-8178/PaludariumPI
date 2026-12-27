@@ -15,4 +15,6 @@ jinja2
 bcrypt
 cryptography
 pytest==8.3.5
+bottle==0.13.4
+pony==0.7.19
 pywemo==2.1.2

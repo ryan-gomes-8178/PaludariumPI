@@ -354,7 +354,7 @@ class terrariumAuth:
         logger.info(f"Session created for user '{username}' from IP {ip_address}")
         return session_token
 
-    def verify_session(self, session_token, ip_address=None):
+    def verify_session(self, session_token, ip_address=None, *, touch=False):
         """
         Verify if a session token is valid and active.
 
@@ -375,7 +375,7 @@ class terrariumAuth:
         if isinstance(last_activity, str):
             last_activity = datetime.fromisoformat(last_activity)
 
-        if datetime.utcnow() - last_activity > timedelta(seconds=self.SESSION_TIMEOUT):
+        if datetime.utcnow() - last_activity >= timedelta(seconds=self.SESSION_TIMEOUT):
             del self.sessions[session_token]
             logger.info(f"Session expired for user '{session['username']}'")
             return None
@@ -387,9 +387,14 @@ class terrariumAuth:
             )
             return None
 
-        # Update last activity
-        session["last_activity"] = datetime.utcnow()
+        # Polls and WebSocket reconnects must not extend an unattended session.
+        if touch:
+            session["last_activity"] = datetime.utcnow()
         return session
+
+    def remaining_seconds(self, session):
+        elapsed = (datetime.utcnow() - session["last_activity"]).total_seconds()
+        return max(0, self.SESSION_TIMEOUT - elapsed)
 
     def invalidate_session(self, session_token):
         """
@@ -532,7 +537,7 @@ class terrariumAuth:
             if isinstance(last_activity, str):
                 last_activity = datetime.fromisoformat(last_activity)
 
-            if now - last_activity > timedelta(seconds=self.SESSION_TIMEOUT):
+            if now - last_activity >= timedelta(seconds=self.SESSION_TIMEOUT):
                 expired_tokens.append(token)
 
         for token in expired_tokens:
