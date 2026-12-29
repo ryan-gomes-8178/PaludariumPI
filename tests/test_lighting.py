@@ -186,3 +186,30 @@ class TestTransport(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(scanner.discover.call_args.kwargs["adapter"], "hci1")
             self.assertEqual(client.connect.await_count, 2)
             tx.assert_not_called()
+
+    async def test_saved_copy_is_separate_from_live_import(self):
+        lighting.snapshot(ADDRESS, PRO)
+        lighting.save(ADDRESS, dict(address=ADDRESS, device_info={}))
+        saved = lighting.saved_settings()[ADDRESS]
+        self.assertTrue(saved["offline"])
+        self.assertEqual(saved["settings"], a.decode(PRO))
+        self.assertNotIn(ADDRESS, lighting._state["imports"])
+        path = next(lighting.ROOT.rglob(saved["backup"]))
+        path.write_text(path.read_text().replace(saved["revision"], "bad"))
+        self.assertEqual(lighting.saved_settings(), {})
+
+    async def test_arcadia_login_is_explicit(self):
+        client = AsyncMock()
+        session = a.Session(client, "arcadia")
+        session.tx = object()
+        session.response = False
+        with self.assertRaises(ValueError):
+            await session.login("oops")
+        client.write_gatt_char.assert_not_called()
+        await session.login("0918")
+        packet = client.write_gatt_char.call_args.args[1]
+        self.assertEqual(packet, bytes([5, 240, 0, 0, 9, 1, 8]) + bytes(8) + bytes([80]))
+        session.queue.put_nowait(bytes([5, 240, 0]) + bytes(13))
+        with self.assertRaisesRegex(ValueError, "Login refused"):
+            await session.arcadia()
+        self.assertEqual(client.write_gatt_char.call_count, 2)

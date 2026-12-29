@@ -33,12 +33,48 @@ def save(address, record):
     return path.name
 
 
+def records(directory):
+    for path in sorted(directory.glob("*.json"), reverse=True):
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict):
+            yield path, record
+
+
+def saved_settings():
+    """Expose offline snapshots separately from successful live imports."""
+    result = {}
+    for directory in ROOT.glob("*"):
+        if not re.fullmatch("[0-9a-fA-F]{12}", directory.name):
+            continue
+        for path, item in records(directory):
+            address = item.get("address")
+            if not isinstance(address, str) or address.replace(":", "") != directory.name:
+                continue
+            if not item.get("updated"):
+                continue
+            if item.get("product") == "0133" and "settings" in item:
+                try:
+                    raw = bytes.fromhex(item["raw"])
+                    if hashlib.sha256(raw).hexdigest() != item["revision"] or decode(raw) != item["settings"]:
+                        continue
+                except (KeyError, TypeError, ValueError):
+                    continue
+                item.update(history(address, item["settings"]["mode"]))
+            elif not all(k in item for k in ("status", "mode", "rawLevel", "cycle", "schedules")):
+                continue
+            result[address] = dict(item, backup=path.name, offline=True)
+            break
+    return result
+
+
 def history(address, mode):
     backups = []
     previous = None
-    for path in sorted((ROOT / address.replace(":", "")).glob("*.json"), reverse=True):
-        item = json.loads(path.read_text())
-        if "settings" not in item:
+    for path, item in records(ROOT / address.replace(":", "")):
+        if not isinstance(item.get("settings"), dict) or "mode" not in item["settings"]:
             continue
         settings = item["settings"]
         if settings["mode"] != "Manual" and not previous:
@@ -70,6 +106,8 @@ async def transaction(session, address, body, progress):
     if session.kind == "arcadia":
         if body["action"] != "read":
             raise ValueError("Arcadia writes locked")
+        if body.get("pin"):
+            await session.login(body["pin"])
         record = dict(address=address, updated=stamp(), **await session.arcadia())
         record["backup"] = save(address, record)
         return record
@@ -201,6 +239,8 @@ def endpoint():
     response.set_header("Cache-Control", "no-store")
     with _lock:
         _state["adapters"] = adapters_present()
+        if request.method == "GET" and not _state["busy"]:
+            _state["saved"] = saved_settings()
         if request.method == "POST":
             if request.get_header("X-Requested-With") != "XMLHttpRequest" or not 0 < request.content_length <= 8192:
                 response.status = 400

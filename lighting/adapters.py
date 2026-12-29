@@ -170,7 +170,7 @@ class Session:
             raise ValueError("Unsupported transport")
 
         def receive(_, data):
-            if not self.queue.full() and (self.kind == "plant" or data[:1] in (b"\x02", b"\x03")):
+            if not self.queue.full() and (self.kind == "plant" or data[:1] in (b"\x02", b"\x03", b"\x05")):
                 self.queue.put_nowait(bytes(data))
 
         await self.client.start_notify(notify, receive)
@@ -195,18 +195,30 @@ class Session:
                 return buf
         raise ValueError("Invalid response")
 
+    async def login(self, pin):
+        """One explicit LumenIZE login. Do not echo credentials or answer clock requests."""
+        if self.kind != "arcadia" or not isinstance(pin, str) or not re.fullmatch("[0-9]{4}", pin):
+            raise ValueError("Enter the four digits used in LumenIZE.")
+        packet = bytes([5, 240, 0, *map(int, pin)]) + bytes(8) + bytes([80])
+        await self.client.write_gatt_char(self.tx, packet, response=self.response)
+        await asyncio.sleep(0.25)
+
     async def arcadia(self):
-        # bini74/lumenize and AmyKincaid/ha-arcadia-lumenize. Only query
-        # unprotected fixtures. Ignore clock requests, never guess a PIN.
+        # bini74/lumenize and AmyKincaid/ha-arcadia-lumenize. Ignore clock requests.
         async def query(family, index=0):
             packet = bytes([family, 15, index]) + bytes(12) + bytes([family << 4])
             await self.client.write_gatt_char(self.tx, packet, response=self.response)
             while True:
                 data = await self.queue.get()
-                if data[:2] == bytes([family, 240]) and (family == 2 or data[2] == index):
+                if data[:1] == bytes([5]) and (len(data) < 3 or data[2] != 1):
+                    raise ValueError("Login refused. Verify the PIN in LumenIZE.")
+                if len(data) >= 3 and data[:2] == bytes([family, 240]) and (family == 2 or data[2] == index):
                     return data
 
-        status = await query(2)
+        try:
+            status = await asyncio.wait_for(query(2), 2)
+        except asyncio.TimeoutError:
+            raise ValueError("Connected but no status reply. Check the LumenIZE PIN and close the phone app.") from None
         if len(status) != 16 or status[2] > 1 or status[3] > 100 or status[4] > 6:
             raise ValueError("Unknown Arcadia response")
         result = dict(
