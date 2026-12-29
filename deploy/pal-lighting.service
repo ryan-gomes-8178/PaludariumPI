@@ -1,0 +1,19 @@
+[Unit]
+Description=PaludariumPI garage lighting gateway
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/pal-lighting
+ExecStart=%h/.local/share/pal-lighting/env/bin/python -B -m lighting.gateway
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=true
+Nice=10
+MemoryMax=160M
+TasksMax=16
+TimeoutStopSec=6
+
+[Install]
+WantedBy=default.target

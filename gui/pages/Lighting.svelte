@@ -164,9 +164,11 @@
 <div class="container-fluid">
   <div class="mb-3">
     <label
-      >Pi Bluetooth adapter
+      >Lighting connection
       <select class="form-control" disabled="{busy}" bind:value="{adapter}">
-        {#each state.adapters || [] as id}<option value="{id}">{id}</option>{/each}
+        {#each state.adapters || [] as id}<option value="{id}"
+            >{id === 'garage' ? 'Garage · Pi 5' : 'Local · ' + id}</option
+          >{/each}
       </select>
     </label>
     <button class="btn btn-primary" disabled="{busy || !adapter}" on:click="{() => run({ action: 'scan' })}"
@@ -398,7 +400,11 @@
         {/if}
         <button
           class="btn btn-primary"
-          disabled="{source.offline || !!invalid || !changed || !plants.some((p) => p.address === source.address)}"
+          disabled="{source.offline ||
+            source.adapter !== adapter ||
+            !!invalid ||
+            !changed ||
+            !plants.some((p) => p.address === source.address)}"
           on:click="{apply}">Save to Device</button
         >
         <button class="btn btn-secondary" on:click="{() => edit(source.settings)}">Discard edits</button>

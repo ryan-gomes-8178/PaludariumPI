@@ -167,7 +167,7 @@ async def connect(client, adapter):
         ) from exc
 
 
-async def execute(body, progress):
+async def execute(body, progress, *, allowed=None):
     from bleak import BleakScanner, BleakClient
 
     adapter = body.get("adapter", "hci0")
@@ -179,7 +179,7 @@ async def execute(body, progress):
         devices = await BleakScanner.discover(timeout=2.5, return_adv=True, adapter=adapter)
         for address, (dev, adv) in devices.items():
             kind = identify(address, adv.manufacturer_data)
-            if kind:
+            if kind and (allowed is None or allowed.get(address) == kind):
                 found[address] = (dev, kind, adv)
         if body.get("address") in found or body["action"] == "scan":
             break
@@ -218,17 +218,20 @@ async def execute(body, progress):
                 continue
             progress["connected"] = True
             record = await transaction(Session(client, kind), address, body, progress)
+            record["adapter"] = adapter
             return dict(
                 imports={address: record}, message="Readback verified" if progress["sent"] else "Settings backed up"
             )
         finally:
             if client.is_connected:
-                await asyncio.wait_for(client.disconnect(), 2)
+                # BlueZ on the garage host can take several seconds to confirm link teardown.
+                await asyncio.wait_for(client.disconnect(), 6 if allowed is not None else 2)
 
 
 def worker(body, radio):
+    remote = body.get("adapter") == "garage"
     try:
-        if not radio.acquire(blocking=False):
+        if not remote and not radio.acquire(blocking=False):
             result = dict(message="Bluetooth busy. Retry after the sensor scan.")
         else:
             try:
@@ -239,12 +242,13 @@ def worker(body, radio):
                     input=json.dumps(body),
                     capture_output=True,
                     text=True,
-                    timeout=14,
+                    timeout=28 if remote else 14,
                     check=True,
                 )
                 result = json.loads(reply.stdout)
             finally:
-                radio.release()
+                if not remote:
+                    radio.release()
     except Exception:
         result = dict(message="Lighting worker unavailable. Check the device before retrying any changes.")
     with _lock:
@@ -259,7 +263,11 @@ def endpoint():
 
     response.set_header("Cache-Control", "no-store")
     with _lock:
+        from .gateway import CONFIG, REMOTE
+
         _state["adapters"] = adapters_present()
+        if (CONFIG / "client.json").is_file():
+            _state["adapters"].insert(0, REMOTE)
         _state["fixtures"] = fixtures()
         if request.method == "GET" and not _state["busy"]:
             _state["saved"] = saved_settings()
@@ -280,9 +288,13 @@ def endpoint():
                 return dict(_state, message="Scan first")
             if body["action"] == "apply":
                 imported = _state["imports"].get(body["address"], {})
-                if not imported.get("revision") or imported["revision"] != body.get("revision"):
+                if (
+                    imported.get("adapter", "hci0") != adapter
+                    or not imported.get("revision")
+                    or imported["revision"] != body.get("revision")
+                ):
                     return dict(_state, message="Import this fixture before applying changes.")
-            if _state["busy"] or collector.radio_lock.locked():
+            if _state["busy"] or (adapter != REMOTE and collector.radio_lock.locked()):
                 return dict(_state, message="Bluetooth busy. Retry after the current scan.")
             _state.update(busy=True, message="Communicating…")
             threading.Thread(target=worker, args=(body, collector.radio_lock), daemon=True).start()

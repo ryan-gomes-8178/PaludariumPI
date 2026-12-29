@@ -9,6 +9,11 @@ from . import execute
 
 def main():
     body = json.load(sys.stdin)
+    if body.get("adapter") == "garage":
+        from .gateway import remote
+
+        print(json.dumps(asyncio.run(remote(body))))
+        return
     progress = {"sent": False}
     try:
         result = asyncio.run(asyncio.wait_for(execute(body, progress), 10))
