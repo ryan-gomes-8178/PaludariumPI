@@ -40,12 +40,13 @@ class TestGateway(unittest.IsolatedAsyncioTestCase):
         body = dict(action="read", address=ARC)
         with patch.dict("sys.modules", bleak=bleak), patch.object(
             lighting, "identify", return_value="arcadia"
-        ), patch.object(lighting, "connect", new_callable=AsyncMock), patch.object(
+        ), patch.object(lighting, "connect", new_callable=AsyncMock) as connect, patch.object(
             lighting, "transaction", new_callable=AsyncMock
         ) as transaction:
             transaction.return_value = {"address": ARC}
             result = await lighting.execute(body, dict(sent=False), allowed=self.server.allowed)
             self.assertEqual(result["imports"][ARC]["address"], ARC)
+            connect.assert_awaited_once_with(client, "hci0", 12)
             transaction.assert_awaited_once()
             transaction.side_effect = ValueError("incomplete read")
             with self.assertRaisesRegex(ValueError, "incomplete read"):
@@ -53,6 +54,7 @@ class TestGateway(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(EOFError):
                 await lighting.execute(body, dict(sent=False))
             self.assertEqual(client.disconnect.await_count, 3)
+            connect.assert_awaited_with(client, "hci0", 3)
 
     async def test_fluval_discovery_budget_and_disconnect(self):
         client = types.SimpleNamespace(is_connected=True, disconnect=AsyncMock(side_effect=EOFError))
@@ -68,7 +70,7 @@ class TestGateway(unittest.IsolatedAsyncioTestCase):
             transaction.return_value = {"address": PLANT}
             result = await lighting.execute(body, dict(sent=False), allowed=self.server.allowed)
             self.assertEqual(result["imports"][PLANT]["address"], PLANT)
-            connect.assert_awaited_once_with(client, "hci0", 9)
+            connect.assert_awaited_once_with(client, "hci0", 12)
             transaction.assert_awaited_once()
             with self.assertRaises(EOFError):
                 await lighting.execute(dict(body, action="apply"), dict(sent=True), allowed=self.server.allowed)
