@@ -1,5 +1,6 @@
 <style>
   .editor {
+    scroll-margin-top: 5rem;
     border-radius: 12px;
     background: #839bbc10;
     padding: 1rem;
@@ -45,6 +46,19 @@
     .slot input[type='range'] {
       grid-row: 2;
       grid-column: 1/-1;
+    }
+  }
+  .tabs label,
+  .tabs select {
+    max-width: 100%;
+    min-width: 0;
+  }
+  @media (max-width: 540px) {
+    .editor {
+      padding: 0.65rem;
+    }
+    .slot {
+      gap: 0.4rem;
     }
   }
 </style>
@@ -222,7 +236,7 @@
                 >{/if}{/each}
             {#each record.history || [] as backup}
               {#if backup.slots[slot]?.length}
-                <option value="{JSON.stringify(backup.slots[slot])}">Backup � {backup.name.slice(0, 19)} UTC</option>
+                <option value="{JSON.stringify(backup.slots[slot])}">Backup · {backup.name.slice(0, 19)} UTC</option>
               {/if}
             {/each}
             {#each Object.entries(profiles) as [name, p]}<option value="{JSON.stringify(p)}">{name}</option>{/each}

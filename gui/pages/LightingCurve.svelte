@@ -15,6 +15,7 @@
     color: #c1cfe4;
   }
   figure {
+    container-type: inline-size;
     background: #111d30;
     color: #edf4ff;
     border-radius: 14px;
@@ -23,6 +24,8 @@
     max-width: 940px;
   }
   figcaption {
+    flex-wrap: wrap;
+    gap: 0.25rem;
     display: flex;
     justify-content: space-between;
     font-weight: 600;
@@ -40,7 +43,7 @@
   }
   text {
     fill: #c1cfe4;
-    font-size: 18px;
+    font-size: 21px;
   }
   button {
     background: #20304a;
@@ -61,6 +64,17 @@
     height: 9px;
     border-radius: 50%;
     margin-right: 6px;
+  }
+  @container (max-width:410px) {
+    text {
+      font-size: 25px;
+    }
+    .play {
+      gap: 0.4rem;
+    }
+    button {
+      font-size: 0.78rem;
+    }
   }
 </style>
 
@@ -155,8 +169,8 @@
         <b>{String(Math.floor(cursor / 60)).padStart(2, '0')}:{String(cursor % 60).padStart(2, '0')}</b>
       </div>
       <small
-        >Calculated preview � {sample.length
-          ? sample.map((v, i) => labels[i] + ' ' + v + (raw ? '' : '%')).join(' � ')
+        >Calculated preview · {sample.length
+          ? sample.map((v, i) => labels[i] + ' ' + v + (raw ? '' : '%')).join(' · ')
           : 'Outside programmed points'}</small
       >
     {/if}
