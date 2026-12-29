@@ -108,7 +108,16 @@
   });
 </script>
 
-<Modal center bind:show="{wrapper_show}" bind:hide="{wrapper_hide}">
+<Modal
+  on:hidden="{() => {
+    reset();
+    preauth_token = null;
+    username_cache = null;
+  }}"
+  center
+  bind:show="{wrapper_show}"
+  bind:hide="{wrapper_hide}"
+>
   <svelte:fragment slot="header">
     <i class="fas fa-key mr-2"></i>
     {$_('modal.login.title', { default: 'Login' })}
