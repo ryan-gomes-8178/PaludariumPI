@@ -54,6 +54,26 @@ class TestGateway(unittest.IsolatedAsyncioTestCase):
                 await lighting.execute(body, dict(sent=False))
             self.assertEqual(client.disconnect.await_count, 3)
 
+    async def test_fluval_discovery_budget_and_disconnect(self):
+        client = types.SimpleNamespace(is_connected=True, disconnect=AsyncMock(side_effect=EOFError))
+        devices = {PLANT: (object(), types.SimpleNamespace(manufacturer_data={}))}
+        scanner = types.SimpleNamespace(discover=AsyncMock(return_value=devices))
+        bleak = types.SimpleNamespace(BleakScanner=scanner, BleakClient=lambda *a, **kw: client)
+        body = dict(action="read", address=PLANT)
+        with patch.dict("sys.modules", bleak=bleak), patch.object(
+            lighting, "identify", return_value="plant"
+        ), patch.object(lighting, "connect", new_callable=AsyncMock) as connect, patch.object(
+            lighting, "transaction", new_callable=AsyncMock
+        ) as transaction:
+            transaction.return_value = {"address": PLANT}
+            result = await lighting.execute(body, dict(sent=False), allowed=self.server.allowed)
+            self.assertEqual(result["imports"][PLANT]["address"], PLANT)
+            connect.assert_awaited_once_with(client, "hci0", 9)
+            transaction.assert_awaited_once()
+            with self.assertRaises(EOFError):
+                await lighting.execute(dict(body, action="apply"), dict(sent=True), allowed=self.server.allowed)
+            connect.assert_awaited_with(client, "hci0", 3)
+
     async def test_scan_is_garage_only(self):
         with patch.object(
             gateway, "execute", return_value={"devices": [{"adapter": "hci0", "address": PLANT}]}
