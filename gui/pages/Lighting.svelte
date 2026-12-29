@@ -30,6 +30,17 @@
     timer,
     stopped = false;
   let adapter = '';
+  let pins = {},
+    previousUpdate,
+    awaiting = false;
+  function readFixture(address) {
+    requested = address;
+    previousUpdate = state.imports[address]?.updated;
+    awaiting = true;
+    const pin = pins[address];
+    pins[address] = '';
+    run({ action: 'read', address, pin });
+  }
   let requested = '',
     draft,
     name = '',
@@ -62,9 +73,17 @@
       if (!adapter) adapter = state.devices[0]?.adapter || state.adapters?.[0] || 'hci0';
       if (state.busy && !stopped) timer = setTimeout(() => run(), 800);
       else if (!state.busy) {
-        const latest = source && state.imports[source.address];
-        if (latest && latest.updated !== source.updated) load(latest);
-        if (!source && requested && state.imports[requested]) load(state.imports[requested]);
+        const latest = state.imports[requested];
+        if (awaiting && latest?.settings && latest.updated !== previousUpdate) {
+          if (source?.address === requested && changed && source.revision === latest.revision) {
+            source = latest;
+          } else {
+            if (source?.address === requested && changed && state.message !== 'Readback verified')
+              error = 'Device settings changed. Review the new import before editing.';
+            load(latest);
+          }
+        }
+        awaiting = false;
       }
     } catch (e) {
       error = e.message + ' Check status before retrying.';
@@ -79,7 +98,12 @@
       clearTimeout(timer);
     };
   });
+  $: stored = Object.values(state.saved || {}).filter((r) => r.product === '0133');
   $: plants = state.devices.filter((d) => d.adapter === adapter && d.kind === 'plant');
+  $: nearbyArcadia = state.devices.filter((d) => d.adapter === adapter && d.kind === 'arcadia');
+  $: savedArcadia = Object.values(state.saved || {}).filter(
+    (r) => r.schedules && !nearbyArcadia.some((d) => d.address === r.address),
+  );
   $: busy = pending || state.busy;
   $: changes = draft && (target === draft.mode ? draft : { mode: target });
   $: changed = source && JSON.stringify(changes) !== JSON.stringify(source.settings);
@@ -118,13 +142,17 @@
   }
   $: invalid = validation(changes);
   function apply() {
-    if (invalid) return;
+    if (invalid || source.offline || busy || !changed) return;
     if (
       confirm(
         'Apply to ' + source.address + '? This changes physical lighting. Supervise the fixture and verify the result.',
       )
-    )
+    ) {
+      requested = source.address;
+      previousUpdate = source.updated;
+      awaiting = true;
       run({ action: 'apply', address: source.address, revision: source.revision, draft: changes });
+    }
   }
 </script>
 
@@ -151,21 +179,20 @@
           <div class="card-header"><h2 class="card-title">{title}</h2></div>
           <div class="card-body">
             {#if i === 0}
+              {#each stored as record}
+                <button class="btn btn-primary mb-2" disabled="{busy}" on:click="{() => load(record)}"
+                  >Configure from backup</button
+                >
+                <p>{record.settings.mode} · {record.address} · {new Date(record.updated).toLocaleString()}</p>
+              {/each}
               {#each plants as p}
                 <strong>Classic · {p.product}</strong> · {p.address}
-                <p>{p.rssi} dBm � Advertised {new Date(p.seen).toLocaleString()}</p>
-                <button
-                  class="btn btn-outline-primary"
-                  disabled="{busy}"
-                  on:click="{() => {
-                    source = undefined;
-                    draft = undefined;
-                    requested = p.address;
-                    run({ action: 'read', address: p.address });
-                  }}">Import current settings</button
+                <p>{p.rssi} dBm · Advertised {new Date(p.seen).toLocaleString()}</p>
+                <button class="btn btn-outline-primary" disabled="{busy}" on:click="{() => readFixture(p.address)}"
+                  >Import current settings</button
                 >
               {:else}
-                No verified advertisement in this scan. Close Fluval Connect before scanning.
+                Close Fluval Connect, then scan and import to enable device saves.
               {/each}
             {:else}
               <strong>{i === 2 ? 'UVB changes locked' : 'Read only'}</strong>
@@ -178,23 +205,46 @@
       </div>
     {/each}
   </div>
-  {#each state.devices.filter((d) => d.adapter === adapter && d.kind === 'arcadia') as d}
+  {#each [...nearbyArcadia, ...savedArcadia] as d (d.address)}
     <section class="card">
       <div class="card-body">
-        <button
-          class="btn btn-outline-secondary float-right"
-          disabled="{busy}"
-          on:click="{() => run({ action: 'read', address: d.address })}">Read status & cycles</button
-        >
-        <b>{d.name || 'Arcadia candidate'}</b> · {d.address} · 5148 / {d.product} � {d.rssi} dBm · Seen {new Date(
-          d.seen,
-        ).toLocaleString()}
-        {#if state.imports[d.address]}
-          {@const r = state.imports[d.address]}
+        {#if d.offline}
+          <strong>Arcadia backup · {d.address}</strong> · Scan nearby lights to refresh.
+        {:else}
+          <label
+            >Optional LumenIZE PIN for this read
+            <input
+              type="password"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="4"
+              class="form-control"
+              bind:value="{pins[d.address]}"
+            />
+          </label>
+          <button
+            class="btn btn-outline-secondary float-right"
+            disabled="{busy}"
+            on:click="{() => readFixture(d.address)}">Read status & cycles</button
+          >
+          <b>{d.name || 'Arcadia candidate'}</b> · {d.address} · 5148 / {d.product} · {d.rssi} dBm · Seen {new Date(
+            d.seen,
+          ).toLocaleString()}
+        {/if}
+        {#if state.imports[d.address] || state.saved?.[d.address]}
+          {@const r = state.imports[d.address] || state.saved[d.address]}
           <p>
-            {r.mode} · Cycle index {r.cycle} · Raw level {r.rawLevel} (unscaled) · {Object.keys(r.schedules).length} cycle
-            responses saved · {new Date(r.updated).toLocaleString()}
+            Last read · {r.mode} · Cycle index {r.cycle} · Raw level {r.rawLevel} (unscaled) · {Object.keys(r.schedules)
+              .length} cycle responses saved · {new Date(r.updated).toLocaleString()}
           </p>
+          {#each Object.entries(r.schedules) as [index, cycle]}
+            <details>
+              <summary>{+index < 2 ? 'Light cycle ' + (+index + 1) : 'Custom ' + (+index - 1)}</summary>
+              {#if cycle.complete}
+                {#each cycle.points as point}<div>{point[0]} · Raw level {point[1]}</div>{:else}No active slots{/each}
+              {:else}Incomplete response{/if}
+            </details>
+          {/each}
         {/if}
       </div>
     </section>
@@ -207,6 +257,10 @@
         </h2>
       </div>
       <fieldset class="card-body" disabled="{busy}">
+        {#if source.offline}<p class="alert alert-info">
+            Editing a saved copy. Scan and import to enable device saves. Save a local profile first to keep edits if
+            device settings have changed.
+          </p>{/if}
         <p>
           Connections close after each operation. Only the active bank is readable. Switching modes activates stored
           settings immediately on save.
@@ -331,7 +385,7 @@
         {/if}
         <button
           class="btn btn-primary"
-          disabled="{!!invalid || !changed || !plants.some((p) => p.address === source.address)}"
+          disabled="{source.offline || !!invalid || !changed || !plants.some((p) => p.address === source.address)}"
           on:click="{apply}">Save to Device</button
         >
         <button class="btn btn-secondary" on:click="{() => edit(source.settings)}">Discard edits</button>
