@@ -74,7 +74,8 @@ class Gateway:
                 raise ValueError("Import from the garage before saving")
             progress = {"sent": False}
             try:
-                result = await asyncio.wait_for(execute(request, progress, allowed=self.allowed), 18)
+                deadline = 22 if action == "read" else 18
+                result = await asyncio.wait_for(execute(request, progress, allowed=self.allowed), deadline)
             except Exception as exc:
                 if progress["sent"]:
                     return {"message": UNCERTAIN}

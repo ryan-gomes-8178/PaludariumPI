@@ -228,10 +228,10 @@ async def execute(body, progress, *, allowed=None):
         raise ValueError("Arcadia writes locked")
     # Retry only a failed connection, never the transaction or a partial write.
     for attempt in range(2):
-        # A cold Fluval service discovery can take eight seconds on the Pi 5.
+        # Cold BlueZ discovery took over ten seconds on the garage ProT5.
         # Keep the retry short within the gateway's overall deadline.
-        slow_discovery = allowed is not None and kind == "plant" and body["action"] == "read" and not attempt
-        timeout = 9 if slow_discovery else 3
+        slow_discovery = allowed is not None and body["action"] == "read" and not attempt
+        timeout = 12 if slow_discovery else 3
         client = BleakClient(dev, timeout=timeout, adapter=adapter)
         try:
             try:
