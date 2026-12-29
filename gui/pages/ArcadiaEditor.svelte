@@ -64,6 +64,8 @@
 </style>
 
 <script>
+  import { exportLighting } from './lightingExport';
+  export let hasDraft = false;
   import LightingCurve from './LightingCurve.svelte';
   export let record, fixture, busy, live, submit;
   const uv = fixture.role === 'UVB';
@@ -83,6 +85,35 @@
   try {
     profiles = JSON.parse(localStorage.getItem(key) || '{}');
   } catch {}
+  const copyKey = 'lighting-copy-' + fixture.role + '-' + fixture.model;
+
+  function copyDevice() {
+    const copied = clone(slots);
+    sessionStorage.setItem(copyKey, JSON.stringify(copied));
+    notice = 'Custom cycles copied in this tab. Paste one cycle at a time into a matching model.';
+  }
+  function pasteDevice() {
+    const saved = JSON.parse(sessionStorage.getItem(copyKey) || 'null');
+    if (!saved?.[slot]?.length) {
+      notice = 'No copied points for this cycle and model.';
+      return;
+    }
+    slots[slot] = clone(saved[slot]);
+    notice = 'Copied into the selected draft. Review before saving.';
+  }
+  $: hasDraft =
+    mode !== record.mode ||
+    cycle !== record.cycle ||
+    level !== record.rawLevel ||
+    Object.entries(slots).some(([id, p]) => JSON.stringify(p) !== JSON.stringify(record.schedules[id]?.points || []));
+  function discard() {
+    mode = record.mode;
+    cycle = record.cycle;
+    level = record.rawLevel;
+    slots = Object.fromEntries(Object.entries(record.schedules).map(([id, v]) => [id, clone(v.points || [])]));
+    acknowledged = false;
+    notice = '';
+  }
   $: points = slots[slot] || [];
   $: invalid =
     points.length < 2 ||
@@ -169,7 +200,17 @@
         >
       {/each}
     </div>
+    {#if hasDraft}<button class="btn btn-outline-secondary" on:click="{discard}">Discard all drafts</button>{/if}
     {#if editing}
+      <div class="tabs">
+        <button class="btn btn-outline-info" on:click="{copyDevice}">Copy custom cycles</button>
+        <button class="btn btn-outline-info" on:click="{pasteDevice}">Paste matching cycle into draft</button>
+        <button
+          class="btn btn-outline-info"
+          on:click="{() => exportLighting('LumenIZE-' + fixture.role, { model: fixture.model, customCycles: slots })}"
+          >Export cycles JSON</button
+        >
+      </div>
       <div class="tabs">
         {#each [2, 3, 4, 5, 6] as id}
           <button
@@ -250,10 +291,15 @@
       {#if invalid}<p>Use 2–48 increasing times and whole levels from 0 to 100.</p>{/if}
     {:else}
       <div class="tabs">
-        <label
-          >Mode<select class="form-control" bind:value="{mode}"><option>Manual</option><option>Auto</option></select
-          ></label
-        >
+        {#each ['Manual', 'Auto'] as option}
+          <button
+            class="btn"
+            class:btn-primary="{mode === option}"
+            class:btn-outline-secondary="{mode !== option}"
+            aria-pressed="{mode === option}"
+            on:click="{() => (mode = option)}">{option} draft</button
+          >
+        {/each}
         {#if manual}
           <label>Device level · {level}<input type="range" min="0" max="100" bind:value="{level}" /></label>
           <input
