@@ -98,6 +98,10 @@
       clearTimeout(timer);
     };
   });
+  $: assignments = Object.entries(state.fixtures || {});
+  function cycleName(index) {
+    return index < 2 ? 'Light Cycle ' + (index + 1) + ' (built in)' : 'Custom ' + (index - 1);
+  }
   $: stored = Object.values(state.saved || {}).filter((r) => r.product === '0133');
   $: plants = state.devices.filter((d) => d.adapter === adapter && d.kind === 'plant');
   $: nearbyArcadia = state.devices.filter((d) => d.adapter === adapter && d.kind === 'arcadia');
@@ -196,9 +200,16 @@
               {/each}
             {:else}
               <strong>{i === 2 ? 'UVB changes locked' : 'Read only'}</strong>
-              <p class="mt-2">
-                Fixture assignment unknown. Use LumenIZE until the model and intensity mapping are verified.
-              </p>
+              {#each assignments.filter(([, f]) => f.role === (i === 2 ? 'UVB' : 'Canopy')) as [address, fixture]}
+                {@const last = state.imports[address] || state.saved?.[address]}
+                <p class="mt-2">{fixture.model} · {address}</p>
+                {#if last}
+                  Last read {new Date(last.updated).toLocaleString()} · {last.mode} · {cycleName(last.cycle)}
+                  <p>Use LumenIZE to change this fixture.</p>
+                {/if}
+              {:else}
+                <p class="mt-2">Fixture assignment unknown. Use LumenIZE until verified.</p>
+              {/each}
             {/if}
           </div>
         </section>
@@ -209,10 +220,13 @@
     <section class="card">
       <div class="card-body">
         {#if d.offline}
-          <strong>Arcadia backup · {d.address}</strong> · Scan nearby lights to refresh.
+          <strong>{state.fixtures?.[d.address]?.model || 'Arcadia'} backup · {d.address}</strong> · Scan nearby lights to
+          refresh.
         {:else}
           <label
-            >Optional LumenIZE PIN for this read
+            >{state.fixtures?.[d.address]?.factory_login
+              ? 'Verified factory login · optional PIN override'
+              : 'Optional LumenIZE PIN for this read'}
             <input
               type="password"
               inputmode="numeric"
@@ -227,15 +241,14 @@
             disabled="{busy}"
             on:click="{() => readFixture(d.address)}">Read status & cycles</button
           >
-          <b>{d.name || 'Arcadia candidate'}</b> · {d.address} · 5148 / {d.product} · {d.rssi} dBm · Seen {new Date(
-            d.seen,
-          ).toLocaleString()}
+          <b>{state.fixtures?.[d.address]?.model || d.name || 'Arcadia candidate'}</b> · {d.address} · 5148 / {d.product}
+          · {d.rssi} dBm · Seen {new Date(d.seen).toLocaleString()}
         {/if}
         {#if state.imports[d.address] || state.saved?.[d.address]}
           {@const r = state.imports[d.address] || state.saved[d.address]}
           <p>
-            Last read · {r.mode} · Cycle index {r.cycle} · Raw level {r.rawLevel} (unscaled) · {Object.keys(r.schedules)
-              .length} cycle responses saved · {new Date(r.updated).toLocaleString()}
+            Last read · {r.mode} · {cycleName(r.cycle)} · Raw level {r.rawLevel} (unscaled) · {Object.keys(r.schedules)
+              .length} of 5 custom slots received · {new Date(r.updated).toLocaleString()}
           </p>
           {#each Object.entries(r.schedules) as [index, cycle]}
             <details>

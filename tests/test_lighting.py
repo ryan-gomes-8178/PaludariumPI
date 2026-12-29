@@ -165,7 +165,9 @@ class TestTransport(unittest.IsolatedAsyncioTestCase):
         status = await s.arcadia()
         self.assertEqual(status["cycle"], 3)
         self.assertEqual(status["schedules"]["3"]["points"], [["06:05", 45]])
-        self.assertEqual(len(status["schedules"]), 7)
+        self.assertEqual(set(status["schedules"]), set("23456"))
+        self.assertTrue(status["custom_cycles_complete"])
+        self.assertEqual([call.args[1][2] for call in client.write_gatt_char.await_args_list[1:]], [3, 2, 4, 5, 6])
         self.assertFalse(a.decode_cycle(bytes([3, 240, 3, 2, 134, 5, 45]))["complete"])
 
     async def test_adapter_and_link_retry(self):
@@ -213,3 +215,24 @@ class TestTransport(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "Login refused"):
             await session.arcadia()
         self.assertEqual(client.write_gatt_char.call_count, 2)
+
+    async def test_empty_led_cycle_ignores_flagged_padding(self):
+        data = bytes([3, 240, 4, 0]) + bytes([128, 0, 0]) * 48 + bytes([0, 48])
+        self.assertEqual(a.decode_cycle(data), dict(raw=data.hex(), complete=True, points=[]))
+
+    async def test_factory_init_is_bound_to_verified_address_and_read_only(self):
+        import json
+
+        self.session.kind = "arcadia"
+        self.session.arcadia.return_value = {"mode": "Manual"}
+        await lighting.transaction(self.session, ADDRESS, {"action": "read"}, {})
+        self.session.login.assert_not_called()
+        (lighting.ROOT / "fixtures.json").write_text(
+            json.dumps({ADDRESS: dict(role="UVB", model="ProT5", factory_login=True)})
+        )
+        with self.assertRaises(ValueError):
+            await self.run_command()
+        self.session.login.assert_not_called()
+        await lighting.transaction(self.session, ADDRESS, {"action": "read"}, {})
+        self.session.login.assert_awaited_once_with("1234")
+        self.session.send.assert_not_called()

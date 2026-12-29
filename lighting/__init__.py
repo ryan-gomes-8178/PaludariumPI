@@ -33,6 +33,24 @@ def save(address, record):
     return path.name
 
 
+def fixtures():
+    """Pi-local bindings confirmed against the manufacturer's device manager."""
+    try:
+        configured = json.loads((ROOT / "fixtures.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(configured, dict):
+        return {}
+    return {
+        address: dict(role=item["role"], model=item["model"], factory_login=item.get("factory_login") is True)
+        for address, item in configured.items()
+        if re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", address)
+        and isinstance(item, dict)
+        and item.get("role") in ("Canopy", "UVB")
+        and isinstance(item.get("model"), str)
+    }
+
+
 def records(directory):
     for path in sorted(directory.glob("*.json"), reverse=True):
         try:
@@ -108,6 +126,9 @@ async def transaction(session, address, body, progress):
             raise ValueError("Arcadia writes locked")
         if body.get("pin"):
             await session.login(body["pin"])
+        elif fixtures().get(address, {}).get("factory_login"):
+            # Only on an explicit read of an individually verified fixture.
+            await session.login("1234")
         record = dict(address=address, updated=stamp(), **await session.arcadia())
         record["backup"] = save(address, record)
         return record
@@ -239,6 +260,7 @@ def endpoint():
     response.set_header("Cache-Control", "no-store")
     with _lock:
         _state["adapters"] = adapters_present()
+        _state["fixtures"] = fixtures()
         if request.method == "GET" and not _state["busy"]:
             _state["saved"] = saved_settings()
         if request.method == "POST":

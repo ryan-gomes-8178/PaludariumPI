@@ -134,6 +134,9 @@ def decode_cycle(data):
         return result
     points = []
     for offset in range(4, min(len(data) - 2, 148), 3):
+        # Empty slots on LED 80W can have the enabled bit in padding.
+        if len(points) == data[3]:
+            break
         hour, m, raw = data[offset : offset + 3]
         if not hour & 128:
             continue
@@ -228,10 +231,15 @@ class Session:
             status=status.hex(),
             schedules={},
         )
-        for index in [status[4]] + [i for i in range(7) if i != status[4]]:
+        # Built-in Light Cycles 1 and 2 do not respond to schedule queries.
+        # Read the active custom slot first and never activate a cycle to read it.
+        for index in sorted(range(2, 7), key=lambda i: i != status[4]):
             try:
                 data = await asyncio.wait_for(query(3, index), 1)
             except asyncio.TimeoutError:
-                break
+                continue
             result["schedules"][str(index)] = decode_cycle(data)
+        result["custom_cycles_complete"] = len(result["schedules"]) == 5 and all(
+            cycle["complete"] for cycle in result["schedules"].values()
+        )
         return result
