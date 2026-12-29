@@ -16,7 +16,7 @@ Verify with Scan nearby lights, then Import current settings or Read status & cy
 
 ### Fixture editors
 
-Scan on Garage and import the individual light. Drafts, profile copies, backup restoration and preview playback run locally. A device save requires a separate confirmation. A new import can replace unsaved drafts. After any uncertain result, read the device again before deciding whether another change is necessary.
+Scan on Garage and import the individual light. Drafts, profile copies, backup restoration and preview playback run locally. Editor saves require confirmation. The signed-in Live controls on the Plant and JungleDawn cards send mode and power commands immediately, without a second prompt. These remain in effect after closing the page. Select Auto or Professional to resume a program. Fluval sliders and P1-P4 preview a mix until Apply mix. JungleDawn Manual and On use the selected native level. Off sends level zero. A new import can replace unsaved drafts. After any uncertain result, read the device again before deciding whether another change is necessary.
 
 * Fluval 0133 supports the active bank only. Mode switches immediately activate the stored bank. Manual power, effect, current-mix preset storage and one weekly Auto or Professional effect window are separate operations. Static channel saves replace an active effect. Some effects flash.
 * Arcadia uses native device levels, not UV measurements or a universal conversion to brightness. The LED 80w and ProT5 54w bindings require exact product codes 0050 and 0036 respectively, verified factory login and all five custom slots. A 152-byte schedule needs sufficient transport capacity. Save a custom slot separately from activation. Built-in cycles are selectable but cannot be exported. Editing the active schedule may affect output immediately.
@@ -25,3 +25,12 @@ Scan on Garage and import the individual light. Drafts, profile copies, backup r
 Protocol references include [LumenIZE](https://github.com/bini74/lumenize) and [fluvalble](https://github.com/MrMooreUK/fluvalble). Frame tests are simulations. They do not establish real fixture behavior.
 
 For rollback, select the local adapter or move client.json out of the configuration directory on the dashboard host and refresh Lighting. Stop the gateway with `systemctl --user disable --now pal-lighting`. This leaves backups and native fixture schedules in place.
+
+
+### Dashboard scope
+
+Guest cards show the last saved readings. Use Read for manual control to connect after a restart. A failed operation requires a fresh read before trying the quick controls again. No changes are queued for later delivery.
+
+Fluval exports contain the editor bank. The five coloured bars represent programmed channel percentages, not a measured spectrum. Arcadia copies custom schedules within one browser tab and the same fixture model and role. Paste loads only the corresponding slot into a draft. JSON files are PaludariumPI exports with no claim of vendor import compatibility.
+
+The dashboard does not manage vendor accounts, animal records, firmware, fixture passwords or full-power tests. ProT5 mode buttons edit a draft and follow the UVB restrictions above.

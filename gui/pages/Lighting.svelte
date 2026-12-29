@@ -314,9 +314,71 @@
       grid-column: 1/-1;
     }
   }
+  .timeline {
+    display: flex;
+    gap: 0.6rem;
+    overflow-x: auto;
+    padding: 0.3rem 0.2rem 0.85rem;
+    scroll-snap-type: x proximity;
+  }
+  .timeline button {
+    flex: 1 0 6rem;
+    scroll-snap-align: start;
+    text-align: left;
+    border-radius: 12px;
+    border: 1px solid #405472;
+    background: linear-gradient(155deg, #223750, #0c192c);
+    color: #fff;
+    padding: 0.65rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .timeline button:hover,
+  .timeline button:focus-visible {
+    border-color: #86cfff;
+  }
+  .timeline span {
+    display: block;
+    font-size: 0.82rem;
+    margin-top: 0.24rem;
+  }
+  .timeline i {
+    display: inline-block;
+    width: 0.62rem;
+    height: 0.62rem;
+    border-radius: 50%;
+    margin-right: 0.45rem;
+  }
+  .periods {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 0.85rem;
+    margin: 0.85rem 0;
+  }
+  .periods section {
+    padding: 1rem;
+    background: #839bbc16;
+    border: 1px solid #839bbc4a;
+    border-radius: 12px;
+  }
+  .periods label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-bottom: 0.8rem;
+  }
+  .periods input:not([type='checkbox']) {
+    width: 100%;
+    min-width: 0;
+  }
+  .lighting .slot {
+    scroll-margin-top: 5rem;
+  }
 </style>
 
 <script>
+  import { exportLighting } from './lightingExport';
+  let editorDirty = {},
+    requiresRead = {};
   import ManualControl from './ManualControl.svelte';
   import { showLogin } from '../stores/authentication';
   export let guest;
@@ -330,7 +392,9 @@
   import ArcadiaEditor from './ArcadiaEditor.svelte';
   import FluvalTools from './FluvalTools.svelte';
   function submit(body) {
+    if (guest || busy || requiresRead[body.address]) return;
     requested = body.address;
+    requiresRead[requested] = true;
     previousUpdate = state.imports[requested]?.updated;
     awaiting = true;
     run(body);
@@ -350,6 +414,7 @@
     awaiting = false;
   function readFixture(address) {
     requested = address;
+    requiresRead[address] = true;
     previousUpdate = state.imports[address]?.updated;
     awaiting = true;
     const pin = pins[address];
@@ -421,6 +486,7 @@
           } else error = 'Fixture unavailable. Check the connection and scan again.';
         }
         const latest = state.imports[requested];
+        if (awaiting && latest?.updated && latest.updated !== previousUpdate) requiresRead[requested] = false;
         if (awaiting && latest?.settings && latest.updated !== previousUpdate) {
           if (source?.address === requested && changed && source.revision === latest.revision) {
             source = latest;
@@ -434,6 +500,7 @@
       }
     } catch (e) {
       scanFor = '';
+      state = { ...state, busy: false, imports: {}, devices: [] };
       awaiting = false;
       error = e.message + ' Check status before retrying.';
     } finally {
@@ -529,10 +596,7 @@
         'Apply to ' + source.address + '? This changes physical lighting. Supervise the fixture and verify the result.',
       )
     ) {
-      requested = source.address;
-      previousUpdate = source.updated;
-      awaiting = true;
-      run({ action: 'apply', address: source.address, revision: source.revision, draft: changes });
+      submit({ action: 'apply', address: source.address, revision: source.revision, draft: changes });
     }
   }
 </script>
@@ -591,7 +655,7 @@
             {busy}
             {connect}
             {submit}
-            live="{!!fresh && !record.offline && record.adapter === adapter}"
+            live="{(busy || !requiresRead[record.address]) && !!fresh && !record.offline && record.adapter === adapter}"
             dirty="{changed && source?.address === record.address}"
           />
           <div class="actions">
@@ -656,7 +720,8 @@
                 {busy}
                 {connect}
                 {submit}
-                live="{!!radio && !last.offline && last.adapter === adapter}"
+                dirty="{editorDirty[address]}"
+                live="{(busy || !requiresRead[address]) && !!radio && !last.offline && last.adapter === adapter}"
               />
             {/if}
             <div class="actions">
@@ -718,10 +783,15 @@
               {#key r.updated}
                 <ArcadiaEditor
                   record="{r}"
+                  bind:hasDraft="{editorDirty[d.address]}"
                   fixture="{state.fixtures[d.address]}"
                   {busy}
                   {submit}
-                  live="{!d.offline && adapter === 'garage' && r.adapter === adapter && !!state.imports[d.address]}"
+                  live="{!requiresRead[d.address] &&
+                    !d.offline &&
+                    adapter === 'garage' &&
+                    r.adapter === adapter &&
+                    !!state.imports[d.address]}"
                 />
               {/key}
             {/if}
@@ -756,8 +826,8 @@
               device settings have changed.
             </p>{/if}
           <p class="mode-note">
-            Connections close after each operation. Only the active bank is readable. Switching modes activates stored
-            settings immediately on save.
+            These tabs preview a change for review. Use Live controls above for immediate switching. Only the active
+            bank is readable. Switching modes activates stored settings immediately on save.
           </p>
           <div class="mb-3 modes">
             {#each ['Manual', 'Auto', 'Professional'] as mode}
@@ -777,9 +847,21 @@
               <LightingCurve interactive {points} labels="{source.channels}" palette="{colors}" />
             {/if}
             {#if draft.points}
-              <p>Professional · 4–10 points in increasing order</p>
+              <p>Professional · {draft.points.length} of 10 time points set · minimum 4</p>
+              <div class="timeline" aria-label="Jump to time point">
+                {#each draft.points as point, i}
+                  <button on:click="{() => document.getElementById('fluval-point-' + i)?.focus()}">
+                    <strong>{point[0] || 'Set time'}</strong>
+                    {#each source.channels as name, j}
+                      <span title="{name}"
+                        ><i style:background="{colors[j]}"></i><span class="sr-only">{name}</span>{point[j + 1]}%</span
+                      >
+                    {/each}
+                  </button>
+                {/each}
+              </div>
               {#each draft.points as point, i}
-                <div class="slot">
+                <div class="slot" tabindex="-1" id="{'fluval-point-' + i}">
                   <label>Time<input type="time" class="form-control" bind:value="{point[0]}" /></label>
                   {#each source.channels as label, j}
                     <label style:border-top="{'3px solid ' + colors[j]}"
@@ -808,42 +890,61 @@
                 on:click="{() => (draft.points = [...draft.points, ['23:59', 0, 0, 0, 0, 0]])}">Add timepoint</button
               >
             {:else}
-              {#if draft.times}
-                {#each ['Sunrise start', 'Day starts', 'Sunset start', 'Night starts'] as label, i}
-                  <label>{label}<input type="time" class="form-control" bind:value="{draft.times[i]}" /></label>
-                {/each}
-                {#if draft.sleep !== undefined}
-                  <label
-                    ><input type="checkbox" bind:checked="{draft.enabled}" /> Sleep<input
-                      class="form-control"
-                      type="time"
-                      bind:value="{draft.sleep}"
-                    /></label
-                  >
+              <div class="periods">
+                {#if draft.times}
+                  {#each ['Sunrise', 'Sunset'] as period, i}
+                    <section>
+                      <h5>{period}</h5>
+                      {#each ['Start', 'End'] as edge, j}<label
+                          >{edge}<input
+                            type="time"
+                            class="form-control"
+                            aria-label="{period + ' ' + edge}"
+                            bind:value="{draft.times[i * 2 + j]}"
+                          /></label
+                        >{/each}
+                    </section>
+                  {/each}
+                  {#if draft.sleep !== undefined}
+                    <section>
+                      <label
+                        ><input type="checkbox" bind:checked="{draft.enabled}" /> Sleep<input
+                          class="form-control"
+                          type="time"
+                          bind:value="{draft.sleep}"
+                        /></label
+                      >
+                    </section>
+                  {/if}
                 {/if}
-              {/if}
-              {#each draft.times ? ['day', 'night'] : ['channels'] as bank}
-                <h5 class="text-capitalize">{bank === 'channels' ? 'Stored manual levels' : bank}</h5>
-                {#each source.channels as label, j}
-                  <label
-                    >{label}
-                    {draft[bank][j]}%<input
-                      type="range"
-                      min="0"
-                      max="100"
-                      style:accent-color="{colors[j]}"
-                      bind:value="{draft[bank][j]}"
-                    /></label
-                  >
+              </div>
+              <div class="periods">
+                {#each draft.times ? ['day', 'night'] : ['channels'] as bank}
+                  <section>
+                    <h5 class="text-capitalize">{bank === 'channels' ? 'Stored manual levels' : bank}</h5>
+                    {#each source.channels as label, j}
+                      <label
+                        >{label}
+                        {draft[bank][j]}%<input
+                          type="range"
+                          min="0"
+                          max="100"
+                          style:accent-color="{colors[j]}"
+                          bind:value="{draft[bank][j]}"
+                        /></label
+                      >
+                    {/each}
+                  </section>
                 {/each}
-              {/each}
+              </div>
             {/if}
             {#key source.updated}
               <FluvalTools
                 {source}
                 {changed}
                 {submit}
-                live="{!source.offline &&
+                live="{!requiresRead[source.address] &&
+                  !source.offline &&
                   source.adapter === adapter &&
                   plants.some((p) => p.address === source.address)}"
                 mix="{(channels) => (draft = { ...draft, channels: [...channels], effect: 0 })}"
@@ -851,6 +952,16 @@
             {/key}
             <hr />
             <div class="draft-actions">
+              <button
+                class="btn btn-outline-info"
+                disabled="{!!invalid}"
+                on:click="{() =>
+                  exportLighting('Fluval-' + draft.mode, {
+                    model: 'Plant 3.0',
+                    channels: source.channels,
+                    settings: draft,
+                  })}">Export JSON</button
+              >
               <label>Local profile<input class="form-control" maxlength="48" bind:value="{name}" /></label>
               <button class="btn btn-outline-primary" disabled="{!name.trim()}" on:click="{saveProfile}"
                 >Save locally</button
@@ -883,7 +994,8 @@
           <div class="draft-actions">
             <button
               class="btn btn-primary"
-              disabled="{source.offline ||
+              disabled="{requiresRead[source.address] ||
+                source.offline ||
                 source.adapter !== adapter ||
                 !!invalid ||
                 !changed ||
