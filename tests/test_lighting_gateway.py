@@ -32,6 +32,28 @@ class TestGateway(unittest.IsolatedAsyncioTestCase):
                     await self.server.dispatch(args)
             execute.assert_not_called()
 
+    async def test_arcadia_disconnect_eof_preserves_read_outcome(self):
+        client = types.SimpleNamespace(is_connected=True, disconnect=AsyncMock(side_effect=EOFError))
+        devices = {ARC: (object(), types.SimpleNamespace(manufacturer_data={}))}
+        scanner = types.SimpleNamespace(discover=AsyncMock(return_value=devices))
+        bleak = types.SimpleNamespace(BleakScanner=scanner, BleakClient=lambda *a, **kw: client)
+        body = dict(action="read", address=ARC)
+        with patch.dict("sys.modules", bleak=bleak), patch.object(
+            lighting, "identify", return_value="arcadia"
+        ), patch.object(lighting, "connect", new_callable=AsyncMock), patch.object(
+            lighting, "transaction", new_callable=AsyncMock
+        ) as transaction:
+            transaction.return_value = {"address": ARC}
+            result = await lighting.execute(body, dict(sent=False), allowed=self.server.allowed)
+            self.assertEqual(result["imports"][ARC]["address"], ARC)
+            transaction.assert_awaited_once()
+            transaction.side_effect = ValueError("incomplete read")
+            with self.assertRaisesRegex(ValueError, "incomplete read"):
+                await lighting.execute(body, dict(sent=False), allowed=self.server.allowed)
+            with self.assertRaises(EOFError):
+                await lighting.execute(body, dict(sent=False))
+            self.assertEqual(client.disconnect.await_count, 3)
+
     async def test_scan_is_garage_only(self):
         with patch.object(
             gateway, "execute", return_value={"devices": [{"adapter": "hci0", "address": PLANT}]}
