@@ -1,4 +1,248 @@
 <style>
+  .lighting {
+    container-type: inline-size;
+  }
+
+  .modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .lighting .card-body :global(select) {
+    max-width: 100%;
+  }
+  .lighting .card-body label {
+    max-width: 100%;
+  }
+  .fixture :global(figure) {
+    margin-bottom: 0 !important;
+  }
+  .lighting .radio {
+    margin-bottom: 0.55rem;
+  }
+  .lighting .radio details {
+    border: 0;
+    padding: 0;
+  }
+  .lighting .radio summary {
+    margin: 0;
+  }
+  .lighting .radio input {
+    margin-top: 0.4rem;
+  }
+
+  .lighting {
+    max-width: 1620px;
+    margin: auto;
+    overflow-wrap: anywhere;
+  }
+  .toolbar,
+  .actions,
+  .radio {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+  .toolbar {
+    margin-bottom: 1rem;
+  }
+  .toolbar label {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+  .toolbar select {
+    width: auto;
+  }
+  .toolbar span,
+  .meta {
+    font-size: 0.85rem;
+    opacity: 0.88;
+  }
+  .lighting :global(.btn) {
+    white-space: normal;
+    border-radius: 8px;
+  }
+  :global(.dark-mode) .lighting :global(.btn[class*='btn-outline-']:not(:hover)) {
+    color: #e2ebfa;
+    border-color: #8596ad;
+    background: #303b4a;
+  }
+  :global(.dark-mode) .lighting :global(.btn-outline-danger:not(:hover)) {
+    color: #ffb6bf;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    margin-bottom: 1rem;
+    container-type: inline-size;
+  }
+  .fixture {
+    --accent: #94bcff;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    background: linear-gradient(145deg, #1c2f49, #101d30);
+    color: #eef5ff;
+    margin: 0;
+    padding: 1.1rem;
+    border: 1px solid #354660;
+  }
+  .fixture.canopy {
+    --accent: #50e0be;
+  }
+  .fixture.uv {
+    --accent: #c6acff;
+  }
+  .fixture .eyebrow {
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.13em;
+    font-weight: 700;
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+  .badge-mode {
+    font-size: 0.8rem;
+    letter-spacing: 0;
+    text-transform: none;
+    background: #ffffff12;
+    padding: 0.28rem 0.7rem;
+    border-radius: 1rem;
+  }
+  .fixture h2 {
+    font-size: 1.22rem;
+    font-weight: 600;
+    margin: 0;
+  }
+  .fixture .meta {
+    color: #d6e4f5;
+    font-variant-numeric: tabular-nums;
+  }
+  .fixture :global(figure),
+  .unavailable {
+    width: 100%;
+    margin: 0 auto;
+    flex: 1;
+    background: #0b1728;
+    border: 1px solid #33435a;
+    border-radius: 12px;
+  }
+  .unavailable {
+    padding: 1.05rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.55rem;
+    min-height: 10rem;
+    color: #c1cfe4;
+  }
+  .unavailable b {
+    font-size: 1.2rem;
+    color: var(--accent);
+  }
+  .actions {
+    margin-top: auto;
+    gap: 0.5rem;
+  }
+  .actions button {
+    color: #101d30;
+    background: var(--accent);
+    font-weight: 600;
+    font-size: 0.88rem;
+    padding: 0.55rem 0.85rem;
+  }
+  .actions button:hover {
+    filter: brightness(1.1);
+  }
+  .actions button.secondary {
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid #7487a4;
+  }
+  .radio {
+    justify-content: space-between;
+  }
+  .radio label {
+    margin: 0;
+  }
+  .radio input {
+    max-width: 10rem;
+  }
+  .lighting .card-title {
+    white-space: normal;
+    overflow: visible;
+  }
+  .lighting fieldset {
+    min-width: 0;
+  }
+  .lighting .slot {
+    display: grid;
+    gap: 0.65rem;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) auto;
+    align-items: end;
+  }
+  .slot label {
+    min-width: 0;
+    margin: 0;
+  }
+  .slot input {
+    max-width: 100%;
+    width: 100%;
+    min-width: 0;
+  }
+  .slot input[type='range'] {
+    margin: 0.3rem 0;
+  }
+  .slot button {
+    margin: 0 !important;
+  }
+  @media (max-width: 1199px) {
+    .tiles {
+      grid-template-columns: 1fr;
+    }
+    .fixture {
+      max-width: 720px;
+      width: 100%;
+      justify-self: center;
+    }
+    .lighting .slot {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 660px) {
+    .lighting .slot {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .fixture,
+    .lighting .card-body {
+      padding: 0.85rem;
+    }
+    .lighting .slot label:first-child {
+      grid-column: 1/-1;
+    }
+    .toolbar label {
+      width: 100%;
+    }
+    .toolbar select {
+      flex: 1;
+    }
+    .lighting :global(.form-control) {
+      max-width: 100%;
+    }
+    .lighting label {
+      max-width: 100%;
+    }
+  }
+
   label {
     margin-right: 0.8rem;
     font-size: 0.88rem;
@@ -12,6 +256,7 @@
   .card {
     border-radius: 14px;
     overflow: hidden;
+    scroll-margin-top: 5rem;
   }
   details {
     padding: 0.7rem;
@@ -26,8 +271,48 @@
     background: #839bbc16;
     border-radius: 10px;
   }
-  pre {
-    white-space: pre-wrap;
+  .draft-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.7rem;
+    align-items: end;
+    margin: 0.9rem 0;
+  }
+  .draft-actions label {
+    margin: 0;
+    min-width: 0;
+  }
+  .review {
+    background: #839bbc16;
+    border-radius: 10px;
+    margin: 1rem 0;
+  }
+  .review li {
+    padding: 0.25rem 0.2rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .slot label {
+    padding-top: 0.25rem;
+  }
+  .slot input[type='number'] {
+    width: 100%;
+  }
+  .lighting .mode-note {
+    font-size: 0.9rem;
+    opacity: 0.92;
+  }
+  @container (max-width:1040px) {
+    .lighting .slot {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @container (max-width:610px) {
+    .lighting .slot {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .lighting .slot label:first-child {
+      grid-column: 1/-1;
+    }
   }
 </style>
 
@@ -41,7 +326,7 @@
     run(body);
   }
   import LightingCurve from './LightingCurve.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { PageHeader } from '@keenmate/svelte-adminlte';
   import { lightingRequest } from '../providers/api';
   let state = { devices: [], imports: {} },
@@ -78,6 +363,27 @@
     target = draft.mode;
     selected = '';
     notice = '';
+  }
+  let aquarium;
+  async function reveal(record) {
+    if (source?.address !== record.address || !draft || (!changed && source.updated !== record.updated)) load(record);
+    await tick();
+    aquarium?.scrollIntoView({ block: 'start' });
+  }
+  function openEditor(address) {
+    const panel = document.getElementById('arc-' + address);
+    const editor = panel?.querySelector('details.editor');
+    if (editor) editor.open = true;
+    (editor || panel)?.scrollIntoView({ block: 'start' });
+  }
+  function stamp(record) {
+    return new Date(record.updated).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+    });
   }
   function load(record) {
     source = record;
@@ -122,7 +428,7 @@
   function cycleName(index) {
     return index < 2 ? 'Light Cycle ' + (index + 1) + ' (built in)' : 'Custom ' + (index - 1);
   }
-  $: stored = Object.values(state.saved || {}).filter((r) => r.product === '0133');
+  $: stored = Object.values({ ...state.saved, ...state.imports }).filter((r) => r.product === '0133');
   $: plants = state.devices.filter((d) => d.adapter === adapter && d.kind === 'plant');
   $: nearbyArcadia = state.devices.filter((d) => d.adapter === adapter && d.kind === 'arcadia');
   $: savedArcadia = Object.values(state.saved || {}).filter(
@@ -148,6 +454,34 @@
     profiles = { ...profiles, [name.trim()]: clone(draft) };
     localStorage.setItem(key(), JSON.stringify(profiles));
     notice = 'Profile saved in this browser.';
+  }
+  function review(original, next, labels) {
+    const rows = [];
+    function compare(label, before, after) {
+      if (before !== after) rows.push(label + ' · ' + (before ?? 'unset') + ' → ' + (after ?? 'unset'));
+    }
+    compare('Mode', original.mode, next.mode);
+    if (original.mode !== next.mode) return rows;
+    if (next.points) {
+      for (const [time] of original.points) if (!next.points.some((p) => p[0] === time)) rows.push('Remove ' + time);
+      for (const [time, ...mix] of next.points) {
+        const previous = original.points.find((p) => p[0] === time);
+        if (!previous) rows.push('Add ' + time + ' · ' + labels.map((name, i) => name + ' ' + mix[i] + '%').join(', '));
+        else labels.forEach((name, i) => compare(time + ' · ' + name, previous[i + 1] + '%', mix[i] + '%'));
+      }
+    }
+    if (next.times) {
+      ['Sunrise', 'Day', 'Sunset', 'Night'].forEach((name, i) => compare(name, original.times[i], next.times[i]));
+      compare('Sleep', original.sleep, next.sleep);
+      compare('Sleep enabled', original.enabled, next.enabled);
+    }
+    for (const bank of ['day', 'night', 'channels'])
+      if (next[bank])
+        labels.forEach((name, i) =>
+          compare((bank === 'channels' ? 'Manual' : bank) + ' · ' + name, original[bank][i] + '%', next[bank][i] + '%'),
+        );
+    compare('Effect', original.effect, next.effect);
+    return rows;
   }
   function validation(d) {
     if (!d || !d.mode) return '';
@@ -181,8 +515,8 @@
 </script>
 
 <PageHeader>Lighting</PageHeader>
-<div class="container-fluid">
-  <div class="mb-3">
+<div class="container-fluid lighting">
+  <div class="toolbar">
     <label
       >Lighting connection
       <select class="form-control" disabled="{busy}" bind:value="{adapter}">
@@ -198,84 +532,114 @@
       >{error || state.message || 'Scan to check availability. No automatic changes.'}</span
     >
   </div>
-  <div class="row">
-    {#each ['Aquarium — Fluval Plant 3.0', 'Canopy — Arcadia JungleDawn', 'UVB — Arcadia ProT5'] as title, i}
-      <div class="col-12 col-lg-4">
-        <section class="card card-outline {i === 2 ? 'card-warning' : 'card-info'}">
-          <div class="card-header"><h2 class="card-title">{title}</h2></div>
-          <div class="card-body">
-            {#if i === 0}
-              {#each stored as record}
-                {#if curve(record.settings).length}
-                  <LightingCurve points="{curve(record.settings)}" labels="{record.channels}" palette="{colors}" />
-                {/if}
-                <button class="btn btn-primary mb-2" disabled="{busy}" on:click="{() => load(record)}"
-                  >Configure from backup</button
-                >
-                <p>{record.settings.mode} · {record.address} · {new Date(record.updated).toLocaleString()}</p>
-              {/each}
-              {#each plants as p}
-                <strong>Classic · {p.product}</strong> · {p.address}
-                <p>{p.rssi} dBm · Advertised {new Date(p.seen).toLocaleString()}</p>
-                <button class="btn btn-outline-primary" disabled="{busy}" on:click="{() => readFixture(p.address)}"
-                  >Import current settings</button
-                >
-              {:else}
-                Close Fluval Connect, then scan and import to enable device saves.
-              {/each}
-            {:else}
-              <strong>{i === 2 ? 'Protected UVB' : 'Canopy control'}</strong>
-              {#each assignments.filter(([, f]) => f.role === (i === 2 ? 'UVB' : 'Canopy')) as [address, fixture]}
-                {@const last = state.imports[address] || state.saved?.[address]}
-                <p class="mt-2">{fixture.model} · {address}</p>
-                {#if last}
-                  {#if last.schedules?.[last.cycle]?.complete && last.schedules[last.cycle].points.length}
-                    <LightingCurve
-                      raw
-                      points="{last.schedules[last.cycle].points}"
-                      labels="{[fixture.model]}"
-                      palette="{['#48dfbf']}"
-                    />
-                  {:else if last.cycle < 2}
-                    <p>Built-in schedule unavailable from the fixture.</p>
-                  {/if}
-                  Last read {new Date(last.updated).toLocaleString()} · {last.mode} · {cycleName(last.cycle)}
-                  <p>Open the fixture editor below to prepare changes.</p>
-                {/if}
-              {:else}
-                <p class="mt-2">Fixture assignment unknown. Use LumenIZE until verified.</p>
-              {/each}
-            {/if}
-          </div>
-        </section>
+
+  <div class="tiles">
+    <section class="card fixture">
+      <div class="eyebrow">
+        Aquarium {#if stored.length === 1}<span class="badge-mode">{stored[0].settings.mode}</span>{/if}
       </div>
+      <h2>Fluval Plant 3.0</h2>
+      {#each stored as record}
+        {@const fresh = plants.find((p) => p.address === record.address)}
+        <div class="meta">{fresh ? fresh.rssi + ' dBm' : 'Saved settings'} · {record.address}</div>
+        {#if curve(record.settings).length}
+          <LightingCurve points="{curve(record.settings)}" labels="{record.channels}" palette="{colors}" />
+        {:else}
+          <div class="unavailable">
+            <b>Manual mix</b>
+            {#each record.channels as name, j}<div>{name} · {record.settings.channels[j]}%</div>{/each}
+          </div>
+        {/if}
+        <div class="meta">Last read · {stamp(record)}</div>
+        <div class="actions">
+          <button class="btn" disabled="{busy}" on:click="{() => reveal(record)}"
+            >{record.offline ? 'Edit backup' : 'Edit channels'}</button
+          >
+          {#if fresh}<button class="btn secondary" disabled="{busy}" on:click="{() => readFixture(record.address)}"
+              >Import settings</button
+            >{/if}
+        </div>
+      {:else}<div class="unavailable">Scan and import to view the saved channel mix.</div>{/each}
+      {#each plants.filter((p) => !stored.some((r) => r.address === p.address)) as p}
+        <div class="actions">
+          <button class="btn" disabled="{busy}" on:click="{() => readFixture(p.address)}">Import {p.address}</button>
+        </div>
+      {/each}
+    </section>
+    {#each ['Canopy', 'UVB'] as role}
+      <section class="card fixture" class:canopy="{role === 'Canopy'}" class:uv="{role === 'UVB'}">
+        {#each assignments.filter(([, f]) => f.role === role) as [address, fixture]}
+          {@const last = state.imports[address] || state.saved?.[address]}
+          {@const radio = nearbyArcadia.find((d) => d.address === address)}
+          <div class="eyebrow">
+            {role}
+            {#if last}<span class="badge-mode">{last.mode} · {cycleName(last.cycle)}</span>{/if}
+          </div>
+          <h2>{role === 'UVB' ? 'Arcadia ProT5' : 'Arcadia JungleDawn'}</h2>
+          <div class="meta">{radio ? radio.rssi + ' dBm' : fixture.model} · {address}</div>
+          {#if last?.schedules?.[last.cycle]?.complete && last.schedules[last.cycle].points.length}
+            <LightingCurve
+              raw
+              points="{last.schedules[last.cycle].points}"
+              labels="{[fixture.model]}"
+              palette="{[role === 'UVB' ? '#c6acff' : '#48dfbf']}"
+            />
+          {:else if last}
+            <div class="unavailable">
+              <b>Reported level · {last.rawLevel}</b>
+              <span
+                >{last.cycle < 2
+                  ? 'Built-in cycles do not report time points.'
+                  : 'No active time points received.'}</span
+              >
+              <span>{Object.keys(last.schedules).length} of 5 custom slots received</span>
+              {#if role === 'UVB' && !last.editable}<span>UVB protected · local drafts only</span>{/if}
+            </div>
+          {:else}<div class="unavailable">Scan and read the fixture to load cycles.</div>{/if}
+          {#if last}<div class="meta">Last read · {stamp(last)}</div>{/if}
+          <div class="actions">
+            {#if last?.custom_cycles_complete}<button
+                class="btn"
+                disabled="{busy}"
+                on:click="{() => openEditor(address)}"
+                >{role === 'UVB' && !last.editable ? 'Edit local draft' : 'Edit cycles'}</button
+              >{/if}
+            {#if radio}<button class="btn secondary" disabled="{busy}" on:click="{() => readFixture(address)}"
+                >Read {role}</button
+              >{/if}
+          </div>
+        {:else}<div class="eyebrow">{role}</div>
+          <p>Fixture assignment unknown. Verify in LumenIZE.</p>{/each}
+      </section>
     {/each}
   </div>
   {#each [...nearbyArcadia, ...savedArcadia] as d (d.address)}
-    <section class="card">
+    <section class="card" id="{'arc-' + d.address}">
       <div class="card-body">
         {#if d.offline}
           <strong>{state.fixtures?.[d.address]?.model || 'Arcadia'} backup · {d.address}</strong> · Scan nearby lights to
           refresh.
         {:else}
-          <label
-            >{state.fixtures?.[d.address]?.factory_login
-              ? 'Verified factory login · optional PIN override'
-              : 'Optional LumenIZE PIN for this read'}
-            <input
-              type="password"
-              inputmode="numeric"
-              autocomplete="off"
-              maxlength="4"
-              class="form-control"
-              bind:value="{pins[d.address]}"
-            />
-          </label>
-          <button
-            class="btn btn-outline-secondary float-right"
-            disabled="{busy}"
-            on:click="{() => readFixture(d.address)}">Read status & cycles</button
-          >
+          <div class="radio">
+            <details>
+              <summary>Login options</summary><label
+                >{state.fixtures?.[d.address]?.factory_login
+                  ? 'Verified factory login · optional PIN override'
+                  : 'Optional LumenIZE PIN for this read'}
+                <input
+                  type="password"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  maxlength="4"
+                  class="form-control"
+                  bind:value="{pins[d.address]}"
+                />
+              </label>
+            </details>
+            <button class="btn btn-outline-secondary" disabled="{busy}" on:click="{() => readFixture(d.address)}"
+              >Read status & cycles</button
+            >
+          </div>
           <b>{state.fixtures?.[d.address]?.model || d.name || 'Arcadia candidate'}</b> · {d.address} · 5148 / {d.product}
           · {d.rssi} dBm · Seen {new Date(d.seen).toLocaleString()}
         {/if}
@@ -296,23 +660,26 @@
               />
             {/key}
           {/if}
-          {#each Object.entries(r.schedules) as [index, cycle]}
-            <details>
-              <summary>{+index < 2 ? 'Light cycle ' + (+index + 1) : 'Custom ' + (+index - 1)}</summary>
-              {#if cycle.complete}
-                {#if cycle.points.length}
-                  <LightingCurve raw points="{cycle.points}" labels="{['Level']}" palette="{['#48dfbf']}" />
-                {/if}
-                {#each cycle.points as point}<div>{point[0]} · Raw level {point[1]}</div>{:else}No active slots{/each}
-              {:else}Incomplete response{/if}
-            </details>
-          {/each}
+          <details>
+            <summary>View imported cycles</summary>
+            {#each Object.entries(r.schedules) as [index, cycle]}
+              <details>
+                <summary>{+index < 2 ? 'Light cycle ' + (+index + 1) : 'Custom ' + (+index - 1)}</summary>
+                {#if cycle.complete}
+                  {#if cycle.points.length}
+                    <LightingCurve raw points="{cycle.points}" labels="{['Level']}" palette="{['#48dfbf']}" />
+                  {/if}
+                  {#each cycle.points as point}<div>{point[0]} · Raw level {point[1]}</div>{:else}No active slots{/each}
+                {:else}Incomplete response{/if}
+              </details>
+            {/each}
+          </details>
         {/if}
       </div>
     </section>
   {/each}
   {#if source && draft}
-    <section class="card">
+    <section class="card" bind:this="{aquarium}">
       <div class="card-header">
         <h2 class="card-title">
           Aquarium · {source.address} · {source.settings.mode} · Last read {new Date(source.updated).toLocaleString()}
@@ -323,11 +690,11 @@
             Editing a saved copy. Scan and import to enable device saves. Save a local profile first to keep edits if
             device settings have changed.
           </p>{/if}
-        <p>
+        <p class="mode-note">
           Connections close after each operation. Only the active bank is readable. Switching modes activates stored
           settings immediately on save.
         </p>
-        <div class="mb-3">
+        <div class="mb-3 modes">
           {#each ['Manual', 'Auto', 'Professional'] as mode}
             <button
               class="btn {target === mode ? 'btn-primary' : 'btn-outline-secondary'}"
@@ -347,7 +714,7 @@
           {#if draft.points}
             <p>Professional · 4–10 points in increasing order</p>
             {#each draft.points as point, i}
-              <div class="slot d-flex flex-wrap align-items-end">
+              <div class="slot">
                 <label>Time<input type="time" class="form-control" bind:value="{point[0]}" /></label>
                 {#each source.channels as label, j}
                   <label style:border-top="{'3px solid ' + colors[j]}"
@@ -416,42 +783,48 @@
             />
           {/key}
           <hr />
-          <label>Local profile<input class="form-control" maxlength="48" bind:value="{name}" /></label>
-          <button class="btn btn-outline-primary" disabled="{!name.trim()}" on:click="{saveProfile}"
-            >Save locally</button
-          >
-          <label
-            >Restore to editor<select
-              class="form-control"
-              bind:value="{selected}"
-              on:change="{() => {
-                if (selected) edit(selected);
-              }}"
+          <div class="draft-actions">
+            <label>Local profile<input class="form-control" maxlength="48" bind:value="{name}" /></label>
+            <button class="btn btn-outline-primary" disabled="{!name.trim()}" on:click="{saveProfile}"
+              >Save locally</button
             >
-              <option value="">Choose a profile or backup</option>
-              {#each Object.entries(profiles) as [title, item]}<option value="{item}">{title}</option>{/each}
-              {#each source.backups as b}<option value="{b.settings}">{b.name}</option>{/each}
-            </select></label
-          >
-          {notice}
+            <label
+              >Restore to editor<select
+                class="form-control"
+                bind:value="{selected}"
+                on:change="{() => {
+                  if (selected) edit(selected);
+                }}"
+              >
+                <option value="">Choose a profile or backup</option>
+                {#each Object.entries(profiles) as [title, item]}<option value="{item}">{title}</option>{/each}
+                {#each source.backups as b}<option value="{b.settings}">{b.name}</option>{/each}
+              </select></label
+            >
+            {notice}
+          </div>
         {/if}
         {#if invalid}<p role="alert" class="text-danger">{invalid}</p>{/if}
         {#if changed}
-          <details open>
+          <details open class="review">
             <summary>Pending changes</summary>
-            <pre>{JSON.stringify(changes)}</pre>
+            <ul>
+              {#each review(source.settings, changes, source.channels) as line}<li>{line}</li>{/each}
+            </ul>
           </details>
         {/if}
-        <button
-          class="btn btn-primary"
-          disabled="{source.offline ||
-            source.adapter !== adapter ||
-            !!invalid ||
-            !changed ||
-            !plants.some((p) => p.address === source.address)}"
-          on:click="{apply}">Save to Device</button
-        >
-        <button class="btn btn-secondary" on:click="{() => edit(source.settings)}">Discard edits</button>
+        <div class="draft-actions">
+          <button
+            class="btn btn-primary"
+            disabled="{source.offline ||
+              source.adapter !== adapter ||
+              !!invalid ||
+              !changed ||
+              !plants.some((p) => p.address === source.address)}"
+            on:click="{apply}">Save to Device</button
+          >
+          <button class="btn btn-secondary" on:click="{() => edit(source.settings)}">Discard edits</button>
+        </div>
       </fieldset>
     </section>
   {/if}
