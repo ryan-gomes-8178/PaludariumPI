@@ -9,11 +9,22 @@
   input[type='number'] {
     width: 7rem;
   }
-  svg {
-    display: block;
-    width: 100%;
-    max-width: 960px;
-    margin: 1rem auto;
+  .card {
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  details {
+    padding: 0.7rem;
+    border-bottom: 1px solid #8794ad44;
+  }
+  summary {
+    margin-bottom: 0.5rem;
+  }
+  .slot {
+    padding: 0.8rem;
+    margin-bottom: 0.6rem;
+    background: #839bbc16;
+    border-radius: 10px;
   }
   pre {
     white-space: pre-wrap;
@@ -21,6 +32,7 @@
 </style>
 
 <script>
+  import LightingCurve from './LightingCurve.svelte';
   import { onMount } from 'svelte';
   import { PageHeader } from '@keenmate/svelte-adminlte';
   import { lightingRequest } from '../providers/api';
@@ -49,7 +61,7 @@
     target = '',
     source,
     notice = '';
-  const colors = ['#d63384', '#1676ef', '#17a2b8', '#718096', '#df8900'];
+  const colors = ['#ff72ae', '#659fff', '#49e3dc', '#e3eeff', '#ffc169'];
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const key = () => 'lighting-' + source.address + '-' + source.settings.mode;
 
@@ -186,6 +198,9 @@
           <div class="card-body">
             {#if i === 0}
               {#each stored as record}
+                {#if curve(record.settings).length}
+                  <LightingCurve points="{curve(record.settings)}" labels="{record.channels}" palette="{colors}" />
+                {/if}
                 <button class="btn btn-primary mb-2" disabled="{busy}" on:click="{() => load(record)}"
                   >Configure from backup</button
                 >
@@ -206,6 +221,16 @@
                 {@const last = state.imports[address] || state.saved?.[address]}
                 <p class="mt-2">{fixture.model} · {address}</p>
                 {#if last}
+                  {#if last.schedules?.[last.cycle]?.complete && last.schedules[last.cycle].points.length}
+                    <LightingCurve
+                      raw
+                      points="{last.schedules[last.cycle].points}"
+                      labels="{[fixture.model]}"
+                      palette="{['#48dfbf']}"
+                    />
+                  {:else if last.cycle < 2}
+                    <p>Built-in schedule unavailable from the fixture.</p>
+                  {/if}
                   Last read {new Date(last.updated).toLocaleString()} · {last.mode} · {cycleName(last.cycle)}
                   <p>Use LumenIZE to change this fixture.</p>
                 {/if}
@@ -256,6 +281,9 @@
             <details>
               <summary>{+index < 2 ? 'Light cycle ' + (+index + 1) : 'Custom ' + (+index - 1)}</summary>
               {#if cycle.complete}
+                {#if cycle.points.length}
+                  <LightingCurve raw points="{cycle.points}" labels="{['Level']}" palette="{['#48dfbf']}" />
+                {/if}
                 {#each cycle.points as point}<div>{point[0]} · Raw level {point[1]}</div>{:else}No active slots{/each}
               {:else}Incomplete response{/if}
             </details>
@@ -295,37 +323,25 @@
         </div>
         {#if target === draft.mode}
           {#if points.length}
-            <b>24-hour schedule preview · programmed levels, not measured output</b>
-            <svg viewBox="0 0 760 154" role="img" aria-label="Daily channel levels">
-              {#each [0, 6, 12, 18, 24] as h}
-                <line x1="{20 + h * 30}" x2="{20 + h * 30}" y1="10" y2="120" stroke="currentColor" opacity=".2"></line>
-                <text x="{20 + h * 30}" y="142" text-anchor="middle" fill="currentColor">{h}h</text>
-              {/each}
-              {#each source.channels as label, j}
-                <polyline
-                  stroke="{colors[j]}"
-                  stroke-width="2"
-                  fill="none"
-                  points="{points.map((p) => [20 + minutes(p[0]) / 2, 120 - p[j + 1]].join(',')).join(' ')}"
-                  ><title>{label}</title></polyline
-                >
-              {/each}
-            </svg>
+            <LightingCurve {points} labels="{source.channels}" palette="{colors}" />
           {/if}
           {#if draft.points}
             <p>Professional · 4–10 points in increasing order</p>
             {#each draft.points as point, i}
-              <div class="d-flex flex-wrap align-items-end">
+              <div class="slot d-flex flex-wrap align-items-end">
                 <label>Time<input type="time" class="form-control" bind:value="{point[0]}" /></label>
                 {#each source.channels as label, j}
                   <label style:border-top="{'3px solid ' + colors[j]}"
-                    >{label} %<input
-                      type="number"
-                      class="form-control"
+                    >{label} %
+                    <input
+                      aria-label="{label + ' at ' + point[0]}"
+                      style:accent-color="{colors[j]}"
+                      type="range"
                       min="0"
                       max="100"
                       bind:value="{point[j + 1]}"
-                    /></label
+                    />
+                    <input type="number" class="form-control" min="0" max="100" bind:value="{point[j + 1]}" /></label
                   >
                 {/each}
                 <button
