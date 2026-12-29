@@ -29,6 +29,7 @@
     error = '',
     timer,
     stopped = false;
+  let adapter = '';
   let requested = '',
     draft,
     name = '',
@@ -57,7 +58,8 @@
     pending = true;
     error = '';
     try {
-      state = await lightingRequest(body);
+      state = await lightingRequest(body ? { ...body, adapter } : undefined);
+      if (!adapter) adapter = state.devices[0]?.adapter || state.adapters?.[0] || 'hci0';
       if (state.busy && !stopped) timer = setTimeout(() => run(), 800);
       else if (!state.busy) {
         const latest = source && state.imports[source.address];
@@ -77,7 +79,7 @@
       clearTimeout(timer);
     };
   });
-  $: plants = state.devices.filter((d) => d.kind === 'plant');
+  $: plants = state.devices.filter((d) => d.adapter === adapter && d.kind === 'plant');
   $: busy = pending || state.busy;
   $: changes = draft && (target === draft.mode ? draft : { mode: target });
   $: changed = source && JSON.stringify(changes) !== JSON.stringify(source.settings);
@@ -129,7 +131,13 @@
 <PageHeader>Lighting</PageHeader>
 <div class="container-fluid">
   <div class="mb-3">
-    <button class="btn btn-primary" disabled="{busy}" on:click="{() => run({ action: 'scan' })}"
+    <label
+      >Pi Bluetooth adapter
+      <select class="form-control" disabled="{busy}" bind:value="{adapter}">
+        {#each state.adapters || [] as id}<option value="{id}">{id}</option>{/each}
+      </select>
+    </label>
+    <button class="btn btn-primary" disabled="{busy || !adapter}" on:click="{() => run({ action: 'scan' })}"
       ><i class="fab fa-bluetooth-b mr-1"></i> Scan nearby lights</button
     >
     <span role="status" class="ml-2"
@@ -145,7 +153,7 @@
             {#if i === 0}
               {#each plants as p}
                 <strong>Classic · {p.product}</strong> · {p.address}
-                <p>Advertised {new Date(p.seen).toLocaleString()}</p>
+                <p>{p.rssi} dBm � Advertised {new Date(p.seen).toLocaleString()}</p>
                 <button
                   class="btn btn-outline-primary"
                   disabled="{busy}"
@@ -170,7 +178,7 @@
       </div>
     {/each}
   </div>
-  {#each state.devices.filter((d) => d.kind === 'arcadia') as d}
+  {#each state.devices.filter((d) => d.adapter === adapter && d.kind === 'arcadia') as d}
     <section class="card">
       <div class="card-body">
         <button
@@ -178,7 +186,7 @@
           disabled="{busy}"
           on:click="{() => run({ action: 'read', address: d.address })}">Read status & cycles</button
         >
-        <b>{d.name || 'Arcadia candidate'}</b> · {d.address} · 5148 / {d.product} · Seen {new Date(
+        <b>{d.name || 'Arcadia candidate'}</b> · {d.address} · 5148 / {d.product} � {d.rssi} dBm · Seen {new Date(
           d.seen,
         ).toLocaleString()}
         {#if state.imports[d.address]}

@@ -16,6 +16,8 @@ def main():
         message = (
             str(exc) if isinstance(exc, ValueError) else "BLE operation failed or timed out. Check range and phone app."
         )
+        if progress.get("connected") and not isinstance(exc, ValueError):
+            message = "Bluetooth connected, but settings could not be read. Check the manufacturer app."
         if progress["sent"]:
             message = "Write outcome uncertain. Import again and check the fixture before retrying."
         result = dict(message=message)
