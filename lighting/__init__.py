@@ -225,7 +225,13 @@ async def execute(body, progress, *, allowed=None):
         finally:
             if client.is_connected:
                 # BlueZ on the garage host can take several seconds to confirm link teardown.
-                await asyncio.wait_for(client.disconnect(), 6 if allowed is not None else 2)
+                try:
+                    await asyncio.wait_for(client.disconnect(), 6 if allowed is not None else 2)
+                except EOFError:
+                    # BlueZ may close the bus before replying to Disconnect.
+                    # Preserve the original read result or exception without replaying it.
+                    if allowed is None or kind != "arcadia" or body["action"] != "read":
+                        raise
 
 
 def worker(body, radio):
