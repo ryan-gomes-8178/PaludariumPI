@@ -1,4 +1,4 @@
-"""Local protocol adapters. No time sync, power, effects, identification or UVB commands."""
+"""Local protocol adapters. No implicit time sync or identification commands."""
 
 import asyncio
 import re
@@ -81,8 +81,8 @@ def command(current, draft):
     if mode == "Manual":
         if (
             not current["power"]
-            or current["effect"]
-            or any(draft.get(k) != current[k] for k in ("power", "effect", "presets"))
+            or draft.get("effect") != 0
+            or any(draft.get(k) != current[k] for k in ("power", "presets"))
         ):
             raise ValueError("Check power, preserve presets and disable effects in Fluval Connect")
         return classic.old_all_zone_packet(levels(draft["channels"]))

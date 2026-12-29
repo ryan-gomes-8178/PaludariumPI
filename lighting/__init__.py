@@ -11,6 +11,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import arcadia, fluval_controls
 from .adapters import CHANNELS, Session, command, decode, identify
 
 ROOT = Path("data/lighting")
@@ -42,7 +43,12 @@ def fixtures():
     if not isinstance(configured, dict):
         return {}
     return {
-        address: dict(role=item["role"], model=item["model"], factory_login=item.get("factory_login") is True)
+        address: dict(
+            role=item["role"],
+            model=item["model"],
+            uvb_verified=item.get("uvb_verified") is True,
+            factory_login=item.get("factory_login") is True,
+        )
         for address, item in configured.items()
         if re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", address)
         and isinstance(item, dict)
@@ -59,6 +65,21 @@ def records(directory):
             continue
         if isinstance(record, dict):
             yield path, record
+
+
+def cycle_history(address):
+    """Previous distinct cycles for this fixture only, including the original."""
+    backups = []
+    for path, item in records(ROOT / address.replace(":", "")):
+        if item.get("address") != address or not item.get("custom_cycles_complete"):
+            continue
+        try:
+            slots = arcadia.settings(item)["slots"]
+        except (TypeError, KeyError, AttributeError):
+            continue
+        if not backups or slots != backups[-1]["slots"]:
+            backups.append(dict(name=path.name, slots=slots))
+    return backups[:9] + backups[-1:] if len(backups) > 10 else backups
 
 
 def saved_settings():
@@ -83,6 +104,8 @@ def saved_settings():
                 item.update(history(address, item["settings"]["mode"]))
             elif not all(k in item for k in ("status", "mode", "rawLevel", "cycle", "schedules")):
                 continue
+            if "schedules" in item:
+                item["history"] = cycle_history(address)
             result[address] = dict(item, backup=path.name, offline=True)
             break
     return result
@@ -113,6 +136,7 @@ def snapshot(address, raw):
     )
     try:
         record["settings"] = decode(raw)
+        record["window"] = fluval_controls.window(raw)
     finally:
         record["backup"] = save(address, record)
     record.update(history(address, record["settings"]["mode"]))
@@ -122,23 +146,16 @@ def snapshot(address, raw):
 async def transaction(session, address, body, progress):
     await session.subscribe()
     if session.kind == "arcadia":
-        if body["action"] != "read":
-            raise ValueError("Arcadia writes locked")
-        if body.get("pin"):
-            await session.login(body["pin"])
-        elif fixtures().get(address, {}).get("factory_login"):
-            # Only on an explicit read of an individually verified fixture.
-            await session.login("1234")
-        record = dict(address=address, updated=stamp(), **await session.arcadia())
-        record["backup"] = save(address, record)
-        return record
+        return await arcadia.transact(session, address, body, progress, fixtures().get(address, {}), save, stamp)
     before = snapshot(address, await session.plant())
     if body["action"] == "read":
         return before
     if body.get("revision") != before["revision"]:
         raise ValueError("Settings changed. Import again before saving.")
     draft = body["draft"]
-    packet = command(before["settings"], draft)
+    packet = (
+        command(before["settings"], draft) if "mode" in draft else fluval_controls.packet(before["settings"], draft)
+    )
     if before["settings"] == draft:
         raise ValueError("No changes")
     await asyncio.sleep(0.35)
@@ -146,7 +163,7 @@ async def transaction(session, address, body, progress):
     await session.send(packet)
     await asyncio.sleep(0.85)
     after = snapshot(address, await session.plant())
-    if any(after["settings"].get(k) != v for k, v in draft.items()):
+    if not fluval_controls.verify(before, after, draft):
         raise ValueError("Readback mismatch")
     return after
 
@@ -202,8 +219,12 @@ async def execute(body, progress, *, allowed=None):
     address = body["address"]
     if address not in found:
         raise ValueError("Fixture not advertising. Close the phone app and retry.")
-    dev, kind, _ = found[address]
-    if body["action"] == "apply" and kind != "plant":
+    dev, kind, advertisement = found[address]
+    body = dict(body)
+    body.pop("verified_product", None)
+    if kind == "arcadia" and allowed is not None:
+        body["verified_product"] = advertisement.manufacturer_data.get(0x5148, b"")[:2].hex()
+    if body["action"] == "apply" and kind != "plant" and allowed is None:
         raise ValueError("Arcadia writes locked")
     # Retry only a failed connection, never the transaction or a partial write.
     for attempt in range(2):
