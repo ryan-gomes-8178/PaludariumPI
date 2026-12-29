@@ -267,6 +267,10 @@ class SwitchBotCollector(object):
                 f"SwitchBot Bluetooth scan on hci{hci} failed: {ex}",
             )
 
+    @property
+    def radio_lock(self):
+        return self.__scan_lock
+
     def scan(self, hci=0, duration=None, wanted=None):
         """Run one BLE scan and cache all valid SwitchBot readings.
 

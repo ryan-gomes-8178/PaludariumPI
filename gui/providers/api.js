@@ -22,6 +22,17 @@ const headers = (extra_headers) => {
   return headers;
 };
 
+export async function lightingRequest(body) {
+  const response = await fetch(`${apiHost}/lighting/`, {
+    method: body ? 'POST' : 'GET',
+    headers: headers(),
+    body: body ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('Lighting unavailable. Check your sign-in.');
+  return response.json();
+}
+
 export const apiLogin = async (username, password) => {
   try {
     const response = await fetch(`${apiHost}/login`, {

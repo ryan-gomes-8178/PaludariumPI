@@ -1,0 +1,169 @@
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+import types
+
+import lighting
+from lighting import adapters as a, classic as c, encryption as wire
+
+
+def state(body):
+    return c.old_packet(bytes([104, 5, *body]))
+
+
+# Adapted from MrMooreUK/fluvalble tests/test_protocol.py (Apache-2.0).
+MANUAL = state([0, 3, 0, 100, 0, 200, 0, 44, 1, 144, 1, 244, 1, *range(1, 21)])
+AUTO = state([1, 6, 0, 7, 30, 5, 10, 20, 10, 10, 18, 0, 19, 0, 0, 1, 0, 0, 0, 1, 22, 0])
+PRO = state([2, 4, *[v for h in [5, 7, 18, 21] for v in [h, 5, 10, 20, 30, 40, 50]]])
+ADDRESS = "AA:BB:CC:DD:EE:FF"
+
+
+class TestProtocol(unittest.TestCase):
+    def test_identity(self):
+        self.assertEqual(a.identify(ADDRESS, {0x3130: b"330103"}), "plant")
+        self.assertIsNone(a.identify(ADDRESS, {0x3130: b"32"}))
+        data = {0x5148: bytes.fromhex("0050aabbccddeeff")}
+        self.assertEqual(a.identify(ADDRESS, data), "arcadia")
+        self.assertIsNone(a.identify("00:00:00:00:00:00", data))
+
+    def test_channel_order_scaling_and_presets(self):
+        m = a.decode(MANUAL)
+        self.assertEqual(m["channels"], [10, 20, 30, 40, 50])
+        self.assertEqual(m["presets"][-1], [16, 17, 18, 19, 20])
+        self.assertEqual(a.command(m, m)[2:-1], bytes.fromhex("006400c8012c019001f4"))
+        for invalid in (True, -1, 101, 1.2):
+            with self.assertRaises(ValueError):
+                a.command(m, dict(m, channels=[0, 0, 0, 0, invalid]))
+
+    def test_schedules(self):
+        for raw, opcode in [(AUTO, 7), (PRO, 16)]:
+            s = a.decode(raw)
+            packet = a.command(s, s)
+            self.assertEqual(packet[1], opcode)
+            self.assertEqual(packet[2:-1], raw[3:-1])
+            self.assertTrue(wire.is_valid_fluval_frame(packet))
+            self.assertEqual(b"".join(map(wire.decode_message, wire.encode_message_chunks(packet))), packet)
+        self.assertEqual(a.decode(AUTO)["sleep"], "22:00")
+
+    def test_reject_corruption_and_bad_times(self):
+        with self.assertRaises(ValueError):
+            a.decode(PRO[:-1])
+        p = a.decode(PRO)
+        for points in [p["points"][:3], p["points"] * 3, list(reversed(p["points"]))]:
+            with self.assertRaises(ValueError):
+                a.command(p, dict(p, points=points))
+        for time in ("24:00", "1:00", "12:60", "17:30"):
+            with self.assertRaises(ValueError):
+                a.command(a.decode(AUTO), dict(a.decode(AUTO), times=[time, "07:30", "18:00", "19:00"]))
+
+
+class TestTransport(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = patch.object(lighting, "ROOT", Path(directory.name))
+        root.start()
+        self.addCleanup(root.stop)
+        self.session = AsyncMock()
+        self.session.kind = "plant"
+        self.session.plant.side_effect = [MANUAL, PRO]
+        self.body = dict(
+            action="apply", revision=lighting.hashlib.sha256(MANUAL).hexdigest(), draft={"mode": "Professional"}
+        )
+        self.progress = {}
+
+    async def run_command(self):
+        with patch("asyncio.sleep", new=AsyncMock()):
+            return await lighting.transaction(self.session, ADDRESS, self.body, self.progress)
+
+    async def test_verified_and_backed_up(self):
+        after = await self.run_command()
+        self.assertEqual(after["settings"]["mode"], "Professional")
+        self.session.send.assert_awaited_once_with(c.old_mode_packet(2))
+        self.assertEqual(len(list(lighting.ROOT.rglob("*.json"))), 2)
+
+    async def test_stale(self):
+        self.body["revision"] = "stale"
+        with self.assertRaises(ValueError):
+            await self.run_command()
+        self.session.send.assert_not_called()
+
+    async def test_backup_failure(self):
+        with patch.object(lighting, "save", side_effect=OSError()), self.assertRaises(OSError):
+            await self.run_command()
+        self.session.send.assert_not_called()
+
+    async def test_failed_write_never_repeated(self):
+        self.session.send.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            await self.run_command()
+        self.assertTrue(self.progress["sent"])
+        self.session.send.assert_awaited_once()
+
+    async def test_readback_mismatch(self):
+        self.session.plant.side_effect = [MANUAL, MANUAL]
+        with self.assertRaisesRegex(ValueError, "mismatch"):
+            await self.run_command()
+        self.session.send.assert_awaited_once()
+
+    async def test_uvb_lock(self):
+        self.session.kind = "arcadia"
+        with self.assertRaises(ValueError):
+            await self.run_command()
+        self.session.send.assert_not_called()
+
+    async def test_fragmented_read(self):
+        s = a.Session(AsyncMock(), "plant")
+
+        async def receive(packet):
+            self.assertEqual(packet, c.old_read_params_packet())
+            for chunk in wire.encode_message_chunks(PRO):
+                s.queue.put_nowait(chunk)
+
+        s.send = receive
+        self.assertEqual(await s.plant(), PRO)
+
+    async def test_disconnect_on_failure(self):
+        client = AsyncMock()
+        client.is_connected = True
+        scanner = AsyncMock()
+        scanner.discover.return_value = {ADDRESS: (object(), types.SimpleNamespace(manufacturer_data={0x3130: b"33"}))}
+        bleak = types.SimpleNamespace(BleakScanner=scanner, BleakClient=lambda *args, **kwargs: client)
+        with patch.dict("sys.modules", bleak=bleak), patch.object(lighting, "transaction", side_effect=TimeoutError()):
+            with self.assertRaises(TimeoutError):
+                await lighting.execute(dict(action="read", address=ADDRESS), {})
+        client.disconnect.assert_awaited_once()
+
+    async def test_contention_skips_worker(self):
+        import threading
+
+        lock = threading.Lock()
+        with patch.object(lighting, "_state", {}), lock, patch.object(lighting.subprocess, "run") as run:
+            lighting.worker({"action": "scan"}, lock)
+            run.assert_not_called()
+            self.assertFalse(lighting._state["busy"])
+            self.assertIn("busy", lighting._state["message"])
+
+    async def test_arcadia_query_only_no_clock_or_output(self):
+        client = AsyncMock()
+        s = a.Session(client, "arcadia")
+        s.tx = object()
+        s.response = False
+
+        async def reply(tx, packet, response):
+            self.assertEqual(len(packet), 16)
+            self.assertEqual(packet[1], 15)
+            self.assertIn(packet[0], (2, 3))
+            if packet[0] == 2:
+                s.queue.put_nowait(bytes([2, 240, 1, 45, 3]) + bytes(10) + bytes([32]))
+            else:
+                s.queue.put_nowait(bytes([3, 240, packet[2], 1, 134, 5, 45]) + bytes(144) + bytes([48]))
+
+        client.write_gatt_char.side_effect = reply
+        status = await s.arcadia()
+        self.assertEqual(status["cycle"], 3)
+        self.assertEqual(status["schedules"]["3"]["points"], [["06:05", 45]])
+        self.assertEqual(len(status["schedules"]), 7)
+        self.assertFalse(a.decode_cycle(bytes([3, 240, 3, 2, 134, 5, 45]))["complete"])
