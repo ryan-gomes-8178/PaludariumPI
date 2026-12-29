@@ -38,9 +38,11 @@ class TestGateway(unittest.IsolatedAsyncioTestCase):
         scanner = types.SimpleNamespace(discover=AsyncMock(return_value=devices))
         bleak = types.SimpleNamespace(BleakScanner=scanner, BleakClient=lambda *a, **kw: client)
         body = dict(action="read", address=ARC)
-        with patch.dict("sys.modules", bleak=bleak), patch.object(lighting, "identify", return_value="arcadia"), patch.object(
-            lighting, "connect", new_callable=AsyncMock
-        ), patch.object(lighting, "transaction", new_callable=AsyncMock) as transaction:
+        with patch.dict("sys.modules", bleak=bleak), patch.object(
+            lighting, "identify", return_value="arcadia"
+        ), patch.object(lighting, "connect", new_callable=AsyncMock), patch.object(
+            lighting, "transaction", new_callable=AsyncMock
+        ) as transaction:
             transaction.return_value = {"address": ARC}
             result = await lighting.execute(body, dict(sent=False), allowed=self.server.allowed)
             self.assertEqual(result["imports"][ARC]["address"], ARC)
