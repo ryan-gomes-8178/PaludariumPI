@@ -155,9 +155,9 @@ def adapters_present():
     return sorted(p.name for p in Path("/sys/class/bluetooth").glob("hci*") if re.fullmatch(r"hci[0-9]+", p.name))
 
 
-async def connect(client, adapter):
+async def connect(client, adapter, timeout=3):
     try:
-        await asyncio.wait_for(client.connect(), 3)
+        await asyncio.wait_for(client.connect(), timeout)
     except Exception as exc:
         if client.is_connected:
             raise
@@ -207,10 +207,14 @@ async def execute(body, progress, *, allowed=None):
         raise ValueError("Arcadia writes locked")
     # Retry only a failed connection, never the transaction or a partial write.
     for attempt in range(2):
-        client = BleakClient(dev, timeout=3, adapter=adapter)
+        # A cold Fluval service discovery can take eight seconds on the Pi 5.
+        # Keep the retry short within the gateway's overall deadline.
+        slow_discovery = allowed is not None and kind == "plant" and body["action"] == "read" and not attempt
+        timeout = 9 if slow_discovery else 3
+        client = BleakClient(dev, timeout=timeout, adapter=adapter)
         try:
             try:
-                await connect(client, adapter)
+                await connect(client, adapter, timeout)
             except ValueError:
                 if attempt or client.is_connected:
                     raise
@@ -230,7 +234,7 @@ async def execute(body, progress, *, allowed=None):
                 except EOFError:
                     # BlueZ may close the bus before replying to Disconnect.
                     # Preserve the original read result or exception without replaying it.
-                    if allowed is None or kind != "arcadia" or body["action"] != "read":
+                    if allowed is None or body["action"] != "read":
                         raise
 
 
