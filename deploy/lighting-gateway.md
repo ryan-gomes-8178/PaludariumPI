@@ -12,6 +12,16 @@ Use client.json on the application host with a "host" entry containing the garag
 
 Install the lighting package including its license under ~/.local/share/pal-lighting/lighting. Create a Python virtual environment at ~/.local/share/pal-lighting/env with Bleak and dbus-fast from lighting/requirements.txt. The service account needs BlueZ access. Install pal-lighting.service in ~/.config/systemd/user and use `systemctl --user daemon-reload` followed by `systemctl --user enable --now pal-lighting`. User lingering must be enabled for unattended boot. Update the gateway package separately when changing its protocol.
 
-Verify with Scan nearby lights, then Import current settings or Read status & cycles. The gateway keeps native snapshots under its data/lighting directory. The dashboard host stores its own copy. The existing Fluval save path requires an explicit import through the same radio, an unchanged revision and backup before writing. Arcadia writes remain locked.
+Verify with Scan nearby lights, then Import current settings or Read status & cycles. The gateway keeps native snapshots under its data/lighting directory. The dashboard host stores its own copy. The existing Fluval save path requires an explicit import through the same radio, an unchanged revision and backup before writing. Arcadia editing requires matching versions on both hosts. Upgrade the entire lighting package on the garage Pi, including arcadia.py and fluval_controls.py, before using new controls. Preserve the existing configuration, keys and data directory. Restart only the pal-lighting user service.
+
+### Fixture editors
+
+Scan on Garage and import the individual light. Drafts, profile copies, backup restoration and preview playback run locally. A device save requires a separate confirmation. A new import can replace unsaved drafts. After any uncertain result, read the device again before deciding whether another change is necessary.
+
+* Fluval 0133 supports the active bank only. Mode switches immediately activate the stored bank. Manual power, effect, current-mix preset storage and one weekly Auto or Professional effect window are separate operations. Static channel saves replace an active effect. Some effects flash.
+* Arcadia uses native device levels, not UV measurements or a universal conversion to brightness. The LED 80w and ProT5 54w bindings require exact product codes 0050 and 0036 respectively, verified factory login and all five custom slots. A 152-byte schedule needs sufficient transport capacity. Save a custom slot separately from activation. Built-in cycles are selectable but cannot be exported. Editing the active schedule may affect output immediately.
+* ProT5 physical writes default to disabled. Do not set the per-fixture uvb_verified flag on the gateway until the exact model, native levels, exposure behavior and safe limits are independently validated and the owner explicitly approves. Even then the editor requires a separate UVB acknowledgement and per-save confirmation. No group writes, clock synchronization, lamp tests or password changes.
+
+Protocol references include [LumenIZE](https://github.com/bini74/lumenize) and [fluvalble](https://github.com/MrMooreUK/fluvalble). Frame tests are simulations. They do not establish real fixture behavior.
 
 For rollback, select the local adapter or move client.json out of the configuration directory on the dashboard host and refresh Lighting. Stop the gateway with `systemctl --user disable --now pal-lighting`. This leaves backups and native fixture schedules in place.

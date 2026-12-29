@@ -32,6 +32,14 @@
 </style>
 
 <script>
+  import ArcadiaEditor from './ArcadiaEditor.svelte';
+  import FluvalTools from './FluvalTools.svelte';
+  function submit(body) {
+    requested = body.address;
+    previousUpdate = state.imports[requested]?.updated;
+    awaiting = true;
+    run(body);
+  }
   import LightingCurve from './LightingCurve.svelte';
   import { onMount } from 'svelte';
   import { PageHeader } from '@keenmate/svelte-adminlte';
@@ -216,7 +224,7 @@
                 Close Fluval Connect, then scan and import to enable device saves.
               {/each}
             {:else}
-              <strong>{i === 2 ? 'UVB changes locked' : 'Read only'}</strong>
+              <strong>{i === 2 ? 'Protected UVB' : 'Canopy control'}</strong>
               {#each assignments.filter(([, f]) => f.role === (i === 2 ? 'UVB' : 'Canopy')) as [address, fixture]}
                 {@const last = state.imports[address] || state.saved?.[address]}
                 <p class="mt-2">{fixture.model} · {address}</p>
@@ -232,7 +240,7 @@
                     <p>Built-in schedule unavailable from the fixture.</p>
                   {/if}
                   Last read {new Date(last.updated).toLocaleString()} · {last.mode} · {cycleName(last.cycle)}
-                  <p>Use LumenIZE to change this fixture.</p>
+                  <p>Open the fixture editor below to prepare changes.</p>
                 {/if}
               {:else}
                 <p class="mt-2">Fixture assignment unknown. Use LumenIZE until verified.</p>
@@ -277,6 +285,17 @@
             Last read · {r.mode} · {cycleName(r.cycle)} · Raw level {r.rawLevel} (unscaled) · {Object.keys(r.schedules)
               .length} of 5 custom slots received · {new Date(r.updated).toLocaleString()}
           </p>
+          {#if state.fixtures?.[d.address] && r.custom_cycles_complete}
+            {#key r.updated}
+              <ArcadiaEditor
+                record="{r}"
+                fixture="{state.fixtures[d.address]}"
+                {busy}
+                {submit}
+                live="{!d.offline && adapter === 'garage' && r.adapter === adapter && !!state.imports[d.address]}"
+              />
+            {/key}
+          {/if}
           {#each Object.entries(r.schedules) as [index, cycle]}
             <details>
               <summary>{+index < 2 ? 'Light cycle ' + (+index + 1) : 'Custom ' + (+index - 1)}</summary>
@@ -323,7 +342,7 @@
         </div>
         {#if target === draft.mode}
           {#if points.length}
-            <LightingCurve {points} labels="{source.channels}" palette="{colors}" />
+            <LightingCurve interactive {points} labels="{source.channels}" palette="{colors}" />
           {/if}
           {#if draft.points}
             <p>Professional · 4–10 points in increasing order</p>
@@ -387,6 +406,15 @@
               {/each}
             {/each}
           {/if}
+          {#key source.updated}
+            <FluvalTools
+              {source}
+              {changed}
+              {submit}
+              live="{!source.offline && source.adapter === adapter && plants.some((p) => p.address === source.address)}"
+              mix="{(channels) => (draft = { ...draft, channels: [...channels], effect: 0 })}"
+            />
+          {/key}
           <hr />
           <label>Local profile<input class="form-control" maxlength="48" bind:value="{name}" /></label>
           <button class="btn btn-outline-primary" disabled="{!name.trim()}" on:click="{saveProfile}"

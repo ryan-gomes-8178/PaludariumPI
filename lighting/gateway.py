@@ -7,7 +7,7 @@ import re
 import ssl
 from pathlib import Path
 
-from . import execute, save, snapshot
+from . import execute, save, snapshot, fixtures, arcadia, cycle_history
 
 CONFIG = Path.home() / ".config" / "pal-lighting"
 REMOTE = "garage"
@@ -39,11 +39,15 @@ def request_for_radio(body, allowed):
     if not isinstance(address, str) or address not in allowed or action not in ("read", "apply"):
         raise ValueError("Unknown fixture or operation")
     if action == "apply" and allowed[address] != "plant":
-        raise ValueError("Arcadia writes locked")
+        binding = fixtures().get(address, {})
+        if allowed[address] != "arcadia" or not arcadia.identity(binding) or body.get("confirm_fixture") != address:
+            raise ValueError("Confirm the bound Arcadia fixture")
     request = dict(action=action, address=address, adapter="hci0")
     if action == "apply":
         if not isinstance(body.get("draft"), dict) or not re.fullmatch("[0-9a-f]{64}", str(body.get("revision", ""))):
             raise ValueError("Import settings before saving")
+        if allowed[address] == "arcadia":
+            request["confirm_uvb"] = body.get("confirm_uvb")
         request.update(draft=body["draft"], revision=body["revision"])
     elif body.get("pin") and allowed[address] == "arcadia":
         request["pin"] = body["pin"]
@@ -64,6 +68,8 @@ class Gateway:
         async with self.lock:
             action = request["action"]
             address = request.get("address")
+            if action == "read":
+                self.imports.pop(address, None)
             if action == "apply" and self.imports.pop(address, None) != request["revision"]:
                 raise ValueError("Import from the garage before saving")
             progress = {"sent": False}
@@ -80,7 +86,8 @@ class Gateway:
                     device["adapter"] = REMOTE
                 return result
             record = result["imports"][address]
-            if "revision" in record:
+            self.imports.pop(address, None)
+            if "revision" in record and record.get("editable", True):
                 self.imports[address] = record["revision"]
             return {
                 "record": {k: v for k, v in record.items() if k not in ("backup", "backups", "previous")},
@@ -130,6 +137,7 @@ def store_reply(body, reply):
         record = snapshot(address, bytes.fromhex(record["raw"]))
     else:
         record["backup"] = save(address, record)
+        record["history"] = cycle_history(address)
     record["adapter"] = REMOTE
     return dict(imports={address: record}, message=reply["message"])
 
