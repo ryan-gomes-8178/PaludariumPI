@@ -6,6 +6,7 @@ import { template_sensor_type_icon } from '../helpers/icon-helpers';
 
 import Home from './Home.svelte';
 import Dashboard from './Dashboard.svelte';
+import Lighting from './Lighting.svelte';
 import Weather from './Weather.svelte';
 import Calendar from './Calendar.svelte';
 import Sensors from './Sensors.svelte';
@@ -51,6 +52,14 @@ export const Pages = [
         url: '/dashboard/',
         breadcrumb: ['Home'],
         icon: 'fas fa-th-list',
+        hide: false,
+      },
+      {
+        name: 'Lighting',
+        title: 'lighting.title',
+        url: '/lighting/',
+        breadcrumb: ['Home'],
+        icon: 'fas fa-lightbulb',
         hide: false,
       },
       {
@@ -388,6 +397,7 @@ export const onRouteLoaded = async (route) => {
 export default {
   [PageUrls.Home]: Home,
   [PageUrls.Dashboard]: Dashboard,
+  [PageUrls.Lighting]: Lighting,
   [PageUrls.Weather]: Weather,
   [PageUrls.Calendar]: Calendar,
   ['/sensors/all/']: Sensors,

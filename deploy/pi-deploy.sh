@@ -148,6 +148,18 @@ if [ "$DRY_RUN" = "1" ]; then
   echo "RESULT=DRYRUN_OK sha=$TARGET prev=$PREV_SHA"; exit 0
 fi
 
+# Install the isolated BLE worker before touching live application files.
+# A versioned directory leaves the previous worker available on rollback.
+if [ -f "$STAGE_DIR/lighting/requirements.txt" ]; then
+  lighting_hash=$(sha256sum "$STAGE_DIR/lighting/requirements.txt" | cut -d' ' -f1)
+  lighting_env="$LIVE_DIR/venv/lighting-$lighting_hash"
+  if ! "$lighting_env/bin/python" -c 'import bleak, dbus_fast' 2>/dev/null; then
+    python3 -m venv "$lighting_env" &&
+      "$lighting_env/bin/python" -m pip install --disable-pip-version-check -r "$STAGE_DIR/lighting/requirements.txt" &&
+      "$lighting_env/bin/python" -c 'import bleak, dbus_fast' || die "lighting environment unavailable"
+  fi
+fi
+
 # ------------------------------------------------------------------ 5. PROMOTE
 say "promoting $TARGET -> live (git archive overlay; preserves data/log/venv/untracked)"
 git -C "$LIVE_DIR" archive "$TARGET" | tar -x -C "$LIVE_DIR" || die "promote overlay failed"
