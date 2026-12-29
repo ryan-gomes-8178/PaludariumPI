@@ -82,7 +82,7 @@ def cycle_history(address):
     return backups[:9] + backups[-1:] if len(backups) > 10 else backups
 
 
-def saved_settings():
+def saved_settings(include_history=True):
     """Expose offline snapshots separately from successful live imports."""
     result = {}
     for directory in ROOT.glob("*"):
@@ -101,14 +101,46 @@ def saved_settings():
                         continue
                 except (KeyError, TypeError, ValueError):
                     continue
-                item.update(history(address, item["settings"]["mode"]))
+                if include_history:
+                    item.update(history(address, item["settings"]["mode"]))
             elif not all(k in item for k in ("status", "mode", "rawLevel", "cycle", "schedules")):
                 continue
-            if "schedules" in item:
+            if include_history and "schedules" in item:
                 item["history"] = cycle_history(address)
             result[address] = dict(item, backup=path.name, offline=True)
             break
     return result
+
+
+def dashboard():
+    """Only saved display data. Never start a radio job or expose device identifiers."""
+    from bottle import response
+
+    response.set_header("Cache-Control", "no-store")
+    return dashboard_data(saved_settings(include_history=False), fixtures())
+
+
+def dashboard_data(records, bindings):
+    saved = {}
+    roles = {f["role"]: dict(role=f["role"], model=f["model"]) for f in bindings.values()}
+    for address, item in records.items():
+        if item.get("product") == "0133" and "settings" in item:
+            fields = ("mode", "channels", "power", "times", "day", "night", "enabled", "sleep", "points")
+            settings = {k: item["settings"][k] for k in fields if k in item["settings"]}
+            saved[f"plant-{len(saved)}"] = dict(
+                product="0133", updated=item["updated"], channels=CHANNELS, settings=settings
+            )
+        elif address in bindings and "schedules" in item:
+            cycle = item["cycle"]
+            slot = item["schedules"].get(str(cycle), {})
+            saved[bindings[address]["role"]] = dict(
+                updated=item["updated"],
+                mode=item["mode"],
+                cycle=cycle,
+                rawLevel=item["rawLevel"],
+                schedules={str(cycle): dict(complete=True, points=slot["points"])} if slot.get("complete") else {},
+            )
+    return dict(saved=saved, fixtures=roles, devices=[], imports={})
 
 
 def history(address, mode):

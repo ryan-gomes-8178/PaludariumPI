@@ -83,7 +83,9 @@ class terrariumAPI(object):
     def routes(self, bottle_app) -> None:
         bottle_app.install(JSONPlugin(json_dumps=partial(json.dumps, default=json_serial)))
 
-        from lighting import endpoint
+        from lighting import dashboard, endpoint
+
+        bottle_app.route("/api/lighting/dashboard/", "GET", dashboard, apply=self.authentication(False))
 
         bottle_app.route("/api/lighting/", ["GET", "POST"], endpoint, apply=self.authentication())
 

@@ -723,6 +723,6 @@
     on:confirm="{confirmAction}"
     bind:this="{modalConfirm}"
   />
-{:else}
-  <LoginModal bind:this="{$loginModal}" />
 {/if}
+<!-- Bootstrap needs the dialog mounted through hidden.bs.modal to release its backdrop. -->
+<LoginModal bind:this="{$loginModal}" />

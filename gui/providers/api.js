@@ -22,8 +22,9 @@ const headers = (extra_headers) => {
   return headers;
 };
 
-export async function lightingRequest(body) {
-  const response = await fetch(`${apiHost}/lighting/`, {
+export async function lightingRequest(body, guest = false) {
+  if (guest && body) throw new Error('Sign in to control lights.');
+  const response = await fetch(`${apiHost}/lighting/${guest ? 'dashboard/' : ''}`, {
     method: body ? 'POST' : 'GET',
     headers: headers(),
     body: body ? JSON.stringify(body) : undefined,

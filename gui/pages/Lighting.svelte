@@ -317,6 +317,16 @@
 </style>
 
 <script>
+  import ManualControl from './ManualControl.svelte';
+  import { showLogin } from '../stores/authentication';
+  export let guest;
+  let scanFor = '';
+  function connect(address) {
+    if (busy || guest) return;
+    if (state.devices.some((d) => d.address === address && d.adapter === adapter)) return readFixture(address);
+    scanFor = address;
+    run({ action: 'scan' });
+  }
   import ArcadiaEditor from './ArcadiaEditor.svelte';
   import FluvalTools from './FluvalTools.svelte';
   function submit(body) {
@@ -395,10 +405,21 @@
     pending = true;
     error = '';
     try {
-      state = await lightingRequest(body ? { ...body, adapter } : undefined);
+      const result = await lightingRequest(body ? { ...body, adapter } : undefined, guest);
+      if (stopped) return;
+      state = result;
       if (!adapter) adapter = state.devices[0]?.adapter || state.adapters?.[0] || 'hci0';
       if (state.busy && !stopped) timer = setTimeout(() => run(), 800);
       else if (!state.busy) {
+        if (scanFor) {
+          const address = scanFor;
+          scanFor = '';
+          if (state.devices.some((d) => d.address === address && d.adapter === adapter)) {
+            timer = setTimeout(() => {
+              if (!stopped) readFixture(address);
+            }, 0);
+          } else error = 'Fixture unavailable. Check the connection and scan again.';
+        }
         const latest = state.imports[requested];
         if (awaiting && latest?.settings && latest.updated !== previousUpdate) {
           if (source?.address === requested && changed && source.revision === latest.revision) {
@@ -412,6 +433,8 @@
         awaiting = false;
       }
     } catch (e) {
+      scanFor = '';
+      awaiting = false;
       error = e.message + ' Check status before retrying.';
     } finally {
       pending = false;
@@ -516,23 +539,31 @@
 
 <PageHeader>Lighting</PageHeader>
 <div class="container-fluid lighting">
-  <div class="toolbar">
-    <label
-      >Lighting connection
-      <select class="form-control" disabled="{busy}" bind:value="{adapter}">
-        {#each state.adapters || [] as id}<option value="{id}"
-            >{id === 'garage' ? 'Garage · Pi 5' : 'Local · ' + id}</option
-          >{/each}
-      </select>
-    </label>
-    <button class="btn btn-primary" disabled="{busy || !adapter}" on:click="{() => run({ action: 'scan' })}"
-      ><i class="fab fa-bluetooth-b mr-1"></i> Scan nearby lights</button
-    >
-    <span role="status" class="ml-2"
-      >{error || state.message || 'Scan to check availability. No automatic changes.'}</span
-    >
-  </div>
-
+  {#if guest}
+    <div class="toolbar">
+      <button class="btn btn-primary" on:click="{showLogin}">Sign in to control lights</button>
+      <span role="status"
+        >{error || (pending ? 'Loading readings...' : 'Read only. Graphs show the last saved readings.')}</span
+      >
+    </div>
+  {:else}
+    <div class="toolbar">
+      <label
+        >Lighting connection
+        <select class="form-control" disabled="{busy}" bind:value="{adapter}">
+          {#each state.adapters || [] as id}<option value="{id}"
+              >{id === 'garage' ? 'Garage · Pi 5' : 'Local · ' + id}</option
+            >{/each}
+        </select>
+      </label>
+      <button class="btn btn-primary" disabled="{busy || !adapter}" on:click="{() => run({ action: 'scan' })}"
+        ><i class="fab fa-bluetooth-b mr-1"></i> Scan nearby lights</button
+      >
+      <span role="status" class="ml-2"
+        >{error || state.message || 'Scan to check availability. No automatic changes.'}</span
+      >
+    </div>
+  {/if}
   <div class="tiles">
     <section class="card fixture">
       <div class="eyebrow">
@@ -541,25 +572,40 @@
       <h2>Fluval Plant 3.0</h2>
       {#each stored as record}
         {@const fresh = plants.find((p) => p.address === record.address)}
-        <div class="meta">{fresh ? fresh.rssi + ' dBm' : 'Saved settings'} · {record.address}</div>
+        <div class="meta">
+          {fresh ? fresh.rssi + ' dBm' : 'Saved settings'}{#if !guest}
+            · {record.address}{/if}
+        </div>
         {#if curve(record.settings).length}
           <LightingCurve points="{curve(record.settings)}" labels="{record.channels}" palette="{colors}" />
         {:else}
           <div class="unavailable">
-            <b>Manual mix</b>
+            <b>Manual mix · {record.settings.power ? 'On' : 'Off'}</b>
             {#each record.channels as name, j}<div>{name} · {record.settings.channels[j]}%</div>{/each}
           </div>
         {/if}
         <div class="meta">Last read · {stamp(record)}</div>
-        <div class="actions">
-          <button class="btn" disabled="{busy}" on:click="{() => reveal(record)}"
-            >{record.offline ? 'Edit backup' : 'Edit channels'}</button
-          >
-          {#if fresh}<button class="btn secondary" disabled="{busy}" on:click="{() => readFixture(record.address)}"
-              >Import settings</button
-            >{/if}
-        </div>
-      {:else}<div class="unavailable">Scan and import to view the saved channel mix.</div>{/each}
+        {#if !guest}
+          <ManualControl
+            {record}
+            {busy}
+            {connect}
+            {submit}
+            live="{!!fresh && !record.offline && record.adapter === adapter}"
+            dirty="{changed && source?.address === record.address}"
+          />
+          <div class="actions">
+            <button class="btn" disabled="{busy}" on:click="{() => reveal(record)}"
+              >{record.offline ? 'Edit backup' : 'Edit channels'}</button
+            >
+            {#if fresh}<button class="btn secondary" disabled="{busy}" on:click="{() => readFixture(record.address)}"
+                >Import settings</button
+              >{/if}
+          </div>
+        {/if}
+      {:else}<div class="unavailable">
+          {guest ? 'No saved readings yet.' : 'Scan and import to view the saved channel mix.'}
+        </div>{/each}
       {#each plants.filter((p) => !stored.some((r) => r.address === p.address)) as p}
         <div class="actions">
           <button class="btn" disabled="{busy}" on:click="{() => readFixture(p.address)}">Import {p.address}</button>
@@ -576,7 +622,10 @@
             {#if last}<span class="badge-mode">{last.mode} · {cycleName(last.cycle)}</span>{/if}
           </div>
           <h2>{role === 'UVB' ? 'Arcadia ProT5' : 'Arcadia JungleDawn'}</h2>
-          <div class="meta">{radio ? radio.rssi + ' dBm' : fixture.model} · {address}</div>
+          <div class="meta">
+            {radio ? radio.rssi + ' dBm' : fixture.model}{#if !guest}
+              · {address}{/if}
+          </div>
           {#if last?.schedules?.[last.cycle]?.complete && last.schedules[last.cycle].points.length}
             <LightingCurve
               raw
@@ -592,240 +641,259 @@
                   ? 'Built-in cycles do not report time points.'
                   : 'No active time points received.'}</span
               >
-              <span>{Object.keys(last.schedules).length} of 5 custom slots received</span>
-              {#if role === 'UVB' && !last.editable}<span>UVB protected · local drafts only</span>{/if}
+              {#if !guest}<span>{Object.keys(last.schedules).length} of 5 custom slots received</span>{/if}
+              {#if !guest && role === 'UVB' && !last.editable}<span>UVB protected · local drafts only</span>{/if}
             </div>
-          {:else}<div class="unavailable">Scan and read the fixture to load cycles.</div>{/if}
+          {:else}<div class="unavailable">
+              {guest ? 'No saved readings yet.' : 'Scan and read the fixture to load cycles.'}
+            </div>{/if}
           {#if last}<div class="meta">Last read · {stamp(last)}</div>{/if}
-          <div class="actions">
-            {#if last?.custom_cycles_complete}<button
-                class="btn"
-                disabled="{busy}"
-                on:click="{() => openEditor(address)}"
-                >{role === 'UVB' && !last.editable ? 'Edit local draft' : 'Edit cycles'}</button
-              >{/if}
-            {#if radio}<button class="btn secondary" disabled="{busy}" on:click="{() => readFixture(address)}"
-                >Read {role}</button
-              >{/if}
-          </div>
+          {#if !guest}
+            {#if role === 'Canopy' && last && fixture.model === 'LumenIZE LED 80w' && adapter === 'garage'}
+              <ManualControl
+                record="{last}"
+                canopy
+                {busy}
+                {connect}
+                {submit}
+                live="{!!radio && !last.offline && last.adapter === adapter}"
+              />
+            {/if}
+            <div class="actions">
+              {#if last?.custom_cycles_complete}<button
+                  class="btn"
+                  disabled="{busy}"
+                  on:click="{() => openEditor(address)}"
+                  >{role === 'UVB' && !last.editable ? 'Edit local draft' : 'Edit cycles'}</button
+                >{/if}
+              {#if radio}<button class="btn secondary" disabled="{busy}" on:click="{() => readFixture(address)}"
+                  >Read {role}</button
+                >{/if}
+            </div>
+          {/if}
         {:else}<div class="eyebrow">{role}</div>
           <p>Fixture assignment unknown. Verify in LumenIZE.</p>{/each}
       </section>
     {/each}
   </div>
-  {#each [...nearbyArcadia, ...savedArcadia] as d (d.address)}
-    <section class="card" id="{'arc-' + d.address}">
-      <div class="card-body">
-        {#if d.offline}
-          <strong>{state.fixtures?.[d.address]?.model || 'Arcadia'} backup · {d.address}</strong> · Scan nearby lights to
-          refresh.
-        {:else}
-          <div class="radio">
-            <details>
-              <summary>Login options</summary><label
-                >{state.fixtures?.[d.address]?.factory_login
-                  ? 'Verified factory login · optional PIN override'
-                  : 'Optional LumenIZE PIN for this read'}
-                <input
-                  type="password"
-                  inputmode="numeric"
-                  autocomplete="off"
-                  maxlength="4"
-                  class="form-control"
-                  bind:value="{pins[d.address]}"
-                />
-              </label>
-            </details>
-            <button class="btn btn-outline-secondary" disabled="{busy}" on:click="{() => readFixture(d.address)}"
-              >Read status & cycles</button
-            >
-          </div>
-          <b>{state.fixtures?.[d.address]?.model || d.name || 'Arcadia candidate'}</b> · {d.address} · 5148 / {d.product}
-          · {d.rssi} dBm · Seen {new Date(d.seen).toLocaleString()}
-        {/if}
-        {#if state.imports[d.address] || state.saved?.[d.address]}
-          {@const r = state.imports[d.address] || state.saved[d.address]}
-          <p>
-            Last read · {r.mode} · {cycleName(r.cycle)} · Raw level {r.rawLevel} (unscaled) · {Object.keys(r.schedules)
-              .length} of 5 custom slots received · {new Date(r.updated).toLocaleString()}
-          </p>
-          {#if state.fixtures?.[d.address] && r.custom_cycles_complete}
-            {#key r.updated}
-              <ArcadiaEditor
-                record="{r}"
-                fixture="{state.fixtures[d.address]}"
-                {busy}
-                {submit}
-                live="{!d.offline && adapter === 'garage' && r.adapter === adapter && !!state.imports[d.address]}"
-              />
-            {/key}
-          {/if}
-          <details>
-            <summary>View imported cycles</summary>
-            {#each Object.entries(r.schedules) as [index, cycle]}
+  {#if !guest}
+    {#each [...nearbyArcadia, ...savedArcadia] as d (d.address)}
+      <section class="card" id="{'arc-' + d.address}">
+        <div class="card-body">
+          {#if d.offline}
+            <strong>{state.fixtures?.[d.address]?.model || 'Arcadia'} backup · {d.address}</strong> · Scan nearby lights to
+            refresh.
+          {:else}
+            <div class="radio">
               <details>
-                <summary>{+index < 2 ? 'Light cycle ' + (+index + 1) : 'Custom ' + (+index - 1)}</summary>
-                {#if cycle.complete}
-                  {#if cycle.points.length}
-                    <LightingCurve raw points="{cycle.points}" labels="{['Level']}" palette="{['#48dfbf']}" />
-                  {/if}
-                  {#each cycle.points as point}<div>{point[0]} · Raw level {point[1]}</div>{:else}No active slots{/each}
-                {:else}Incomplete response{/if}
+                <summary>Login options</summary><label
+                  >{state.fixtures?.[d.address]?.factory_login
+                    ? 'Verified factory login · optional PIN override'
+                    : 'Optional LumenIZE PIN for this read'}
+                  <input
+                    type="password"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    maxlength="4"
+                    class="form-control"
+                    bind:value="{pins[d.address]}"
+                  />
+                </label>
               </details>
-            {/each}
-          </details>
-        {/if}
-      </div>
-    </section>
-  {/each}
-  {#if source && draft}
-    <section class="card" bind:this="{aquarium}">
-      <div class="card-header">
-        <h2 class="card-title">
-          Aquarium · {source.address} · {source.settings.mode} · Last read {new Date(source.updated).toLocaleString()}
-        </h2>
-      </div>
-      <fieldset class="card-body" disabled="{busy}">
-        {#if source.offline}<p class="alert alert-info">
-            Editing a saved copy. Scan and import to enable device saves. Save a local profile first to keep edits if
-            device settings have changed.
-          </p>{/if}
-        <p class="mode-note">
-          Connections close after each operation. Only the active bank is readable. Switching modes activates stored
-          settings immediately on save.
-        </p>
-        <div class="mb-3 modes">
-          {#each ['Manual', 'Auto', 'Professional'] as mode}
-            <button
-              class="btn {target === mode ? 'btn-primary' : 'btn-outline-secondary'}"
-              on:click="{() => (target = mode)}">{mode === 'Manual' ? 'Manual override' : mode}</button
-            >
-          {/each}
-          {#if source.previous && draft.mode === 'Manual'}
-            <button class="btn btn-outline-info" on:click="{() => (target = source.previous)}"
-              >Resume {source.previous}</button
-            >
+              <button class="btn btn-outline-secondary" disabled="{busy}" on:click="{() => readFixture(d.address)}"
+                >Read status & cycles</button
+              >
+            </div>
+            <b>{state.fixtures?.[d.address]?.model || d.name || 'Arcadia candidate'}</b> · {d.address} · 5148 / {d.product}
+            · {d.rssi} dBm · Seen {new Date(d.seen).toLocaleString()}
+          {/if}
+          {#if state.imports[d.address] || state.saved?.[d.address]}
+            {@const r = state.imports[d.address] || state.saved[d.address]}
+            <p>
+              Last read · {r.mode} · {cycleName(r.cycle)} · Raw level {r.rawLevel} (unscaled) · {Object.keys(
+                r.schedules,
+              ).length} of 5 custom slots received · {new Date(r.updated).toLocaleString()}
+            </p>
+            {#if state.fixtures?.[d.address] && r.custom_cycles_complete}
+              {#key r.updated}
+                <ArcadiaEditor
+                  record="{r}"
+                  fixture="{state.fixtures[d.address]}"
+                  {busy}
+                  {submit}
+                  live="{!d.offline && adapter === 'garage' && r.adapter === adapter && !!state.imports[d.address]}"
+                />
+              {/key}
+            {/if}
+            <details>
+              <summary>View imported cycles</summary>
+              {#each Object.entries(r.schedules) as [index, cycle]}
+                <details>
+                  <summary>{+index < 2 ? 'Light cycle ' + (+index + 1) : 'Custom ' + (+index - 1)}</summary>
+                  {#if cycle.complete}
+                    {#if cycle.points.length}
+                      <LightingCurve raw points="{cycle.points}" labels="{['Level']}" palette="{['#48dfbf']}" />
+                    {/if}
+                    {#each cycle.points as point}<div>{point[0]} · Raw level {point[1]}</div>{:else}No active slots{/each}
+                  {:else}Incomplete response{/if}
+                </details>
+              {/each}
+            </details>
           {/if}
         </div>
-        {#if target === draft.mode}
-          {#if points.length}
-            <LightingCurve interactive {points} labels="{source.channels}" palette="{colors}" />
-          {/if}
-          {#if draft.points}
-            <p>Professional · 4–10 points in increasing order</p>
-            {#each draft.points as point, i}
-              <div class="slot">
-                <label>Time<input type="time" class="form-control" bind:value="{point[0]}" /></label>
+      </section>
+    {/each}
+    {#if source && draft}
+      <section class="card" bind:this="{aquarium}">
+        <div class="card-header">
+          <h2 class="card-title">
+            Aquarium · {source.address} · {source.settings.mode} · Last read {new Date(source.updated).toLocaleString()}
+          </h2>
+        </div>
+        <fieldset class="card-body" disabled="{busy}">
+          {#if source.offline}<p class="alert alert-info">
+              Editing a saved copy. Scan and import to enable device saves. Save a local profile first to keep edits if
+              device settings have changed.
+            </p>{/if}
+          <p class="mode-note">
+            Connections close after each operation. Only the active bank is readable. Switching modes activates stored
+            settings immediately on save.
+          </p>
+          <div class="mb-3 modes">
+            {#each ['Manual', 'Auto', 'Professional'] as mode}
+              <button
+                class="btn {target === mode ? 'btn-primary' : 'btn-outline-secondary'}"
+                on:click="{() => (target = mode)}">{mode === 'Manual' ? 'Manual override' : mode}</button
+              >
+            {/each}
+            {#if source.previous && draft.mode === 'Manual'}
+              <button class="btn btn-outline-info" on:click="{() => (target = source.previous)}"
+                >Resume {source.previous}</button
+              >
+            {/if}
+          </div>
+          {#if target === draft.mode}
+            {#if points.length}
+              <LightingCurve interactive {points} labels="{source.channels}" palette="{colors}" />
+            {/if}
+            {#if draft.points}
+              <p>Professional · 4–10 points in increasing order</p>
+              {#each draft.points as point, i}
+                <div class="slot">
+                  <label>Time<input type="time" class="form-control" bind:value="{point[0]}" /></label>
+                  {#each source.channels as label, j}
+                    <label style:border-top="{'3px solid ' + colors[j]}"
+                      >{label} %
+                      <input
+                        aria-label="{label + ' at ' + point[0]}"
+                        style:accent-color="{colors[j]}"
+                        type="range"
+                        min="0"
+                        max="100"
+                        bind:value="{point[j + 1]}"
+                      />
+                      <input type="number" class="form-control" min="0" max="100" bind:value="{point[j + 1]}" /></label
+                    >
+                  {/each}
+                  <button
+                    class="btn btn-outline-danger mb-2"
+                    disabled="{draft.points.length <= 4}"
+                    on:click="{() => (draft.points = draft.points.filter((_, k) => k !== i))}">Remove</button
+                  >
+                </div>
+              {/each}
+              <button
+                class="btn btn-outline-primary"
+                disabled="{draft.points.length >= 10}"
+                on:click="{() => (draft.points = [...draft.points, ['23:59', 0, 0, 0, 0, 0]])}">Add timepoint</button
+              >
+            {:else}
+              {#if draft.times}
+                {#each ['Sunrise start', 'Day starts', 'Sunset start', 'Night starts'] as label, i}
+                  <label>{label}<input type="time" class="form-control" bind:value="{draft.times[i]}" /></label>
+                {/each}
+                {#if draft.sleep !== undefined}
+                  <label
+                    ><input type="checkbox" bind:checked="{draft.enabled}" /> Sleep<input
+                      class="form-control"
+                      type="time"
+                      bind:value="{draft.sleep}"
+                    /></label
+                  >
+                {/if}
+              {/if}
+              {#each draft.times ? ['day', 'night'] : ['channels'] as bank}
+                <h5 class="text-capitalize">{bank === 'channels' ? 'Stored manual levels' : bank}</h5>
                 {#each source.channels as label, j}
-                  <label style:border-top="{'3px solid ' + colors[j]}"
-                    >{label} %
-                    <input
-                      aria-label="{label + ' at ' + point[0]}"
-                      style:accent-color="{colors[j]}"
+                  <label
+                    >{label}
+                    {draft[bank][j]}%<input
                       type="range"
                       min="0"
                       max="100"
-                      bind:value="{point[j + 1]}"
-                    />
-                    <input type="number" class="form-control" min="0" max="100" bind:value="{point[j + 1]}" /></label
+                      style:accent-color="{colors[j]}"
+                      bind:value="{draft[bank][j]}"
+                    /></label
                   >
                 {/each}
-                <button
-                  class="btn btn-outline-danger mb-2"
-                  disabled="{draft.points.length <= 4}"
-                  on:click="{() => (draft.points = draft.points.filter((_, k) => k !== i))}">Remove</button
-                >
-              </div>
-            {/each}
-            <button
-              class="btn btn-outline-primary"
-              disabled="{draft.points.length >= 10}"
-              on:click="{() => (draft.points = [...draft.points, ['23:59', 0, 0, 0, 0, 0]])}">Add timepoint</button
-            >
-          {:else}
-            {#if draft.times}
-              {#each ['Sunrise start', 'Day starts', 'Sunset start', 'Night starts'] as label, i}
-                <label>{label}<input type="time" class="form-control" bind:value="{draft.times[i]}" /></label>
               {/each}
-              {#if draft.sleep !== undefined}
-                <label
-                  ><input type="checkbox" bind:checked="{draft.enabled}" /> Sleep<input
-                    class="form-control"
-                    type="time"
-                    bind:value="{draft.sleep}"
-                  /></label
-                >
-              {/if}
             {/if}
-            {#each draft.times ? ['day', 'night'] : ['channels'] as bank}
-              <h5 class="text-capitalize">{bank === 'channels' ? 'Stored manual levels' : bank}</h5>
-              {#each source.channels as label, j}
-                <label
-                  >{label}
-                  {draft[bank][j]}%<input
-                    type="range"
-                    min="0"
-                    max="100"
-                    style:accent-color="{colors[j]}"
-                    bind:value="{draft[bank][j]}"
-                  /></label
-                >
-              {/each}
-            {/each}
-          {/if}
-          {#key source.updated}
-            <FluvalTools
-              {source}
-              {changed}
-              {submit}
-              live="{!source.offline && source.adapter === adapter && plants.some((p) => p.address === source.address)}"
-              mix="{(channels) => (draft = { ...draft, channels: [...channels], effect: 0 })}"
-            />
-          {/key}
-          <hr />
-          <div class="draft-actions">
-            <label>Local profile<input class="form-control" maxlength="48" bind:value="{name}" /></label>
-            <button class="btn btn-outline-primary" disabled="{!name.trim()}" on:click="{saveProfile}"
-              >Save locally</button
-            >
-            <label
-              >Restore to editor<select
-                class="form-control"
-                bind:value="{selected}"
-                on:change="{() => {
-                  if (selected) edit(selected);
-                }}"
+            {#key source.updated}
+              <FluvalTools
+                {source}
+                {changed}
+                {submit}
+                live="{!source.offline &&
+                  source.adapter === adapter &&
+                  plants.some((p) => p.address === source.address)}"
+                mix="{(channels) => (draft = { ...draft, channels: [...channels], effect: 0 })}"
+              />
+            {/key}
+            <hr />
+            <div class="draft-actions">
+              <label>Local profile<input class="form-control" maxlength="48" bind:value="{name}" /></label>
+              <button class="btn btn-outline-primary" disabled="{!name.trim()}" on:click="{saveProfile}"
+                >Save locally</button
               >
-                <option value="">Choose a profile or backup</option>
-                {#each Object.entries(profiles) as [title, item]}<option value="{item}">{title}</option>{/each}
-                {#each source.backups as b}<option value="{b.settings}">{b.name}</option>{/each}
-              </select></label
+              <label
+                >Restore to editor<select
+                  class="form-control"
+                  bind:value="{selected}"
+                  on:change="{() => {
+                    if (selected) edit(selected);
+                  }}"
+                >
+                  <option value="">Choose a profile or backup</option>
+                  {#each Object.entries(profiles) as [title, item]}<option value="{item}">{title}</option>{/each}
+                  {#each source.backups as b}<option value="{b.settings}">{b.name}</option>{/each}
+                </select></label
+              >
+              {notice}
+            </div>
+          {/if}
+          {#if invalid}<p role="alert" class="text-danger">{invalid}</p>{/if}
+          {#if changed}
+            <details open class="review">
+              <summary>Pending changes</summary>
+              <ul>
+                {#each review(source.settings, changes, source.channels) as line}<li>{line}</li>{/each}
+              </ul>
+            </details>
+          {/if}
+          <div class="draft-actions">
+            <button
+              class="btn btn-primary"
+              disabled="{source.offline ||
+                source.adapter !== adapter ||
+                !!invalid ||
+                !changed ||
+                !plants.some((p) => p.address === source.address)}"
+              on:click="{apply}">Save to Device</button
             >
-            {notice}
+            <button class="btn btn-secondary" on:click="{() => edit(source.settings)}">Discard edits</button>
           </div>
-        {/if}
-        {#if invalid}<p role="alert" class="text-danger">{invalid}</p>{/if}
-        {#if changed}
-          <details open class="review">
-            <summary>Pending changes</summary>
-            <ul>
-              {#each review(source.settings, changes, source.channels) as line}<li>{line}</li>{/each}
-            </ul>
-          </details>
-        {/if}
-        <div class="draft-actions">
-          <button
-            class="btn btn-primary"
-            disabled="{source.offline ||
-              source.adapter !== adapter ||
-              !!invalid ||
-              !changed ||
-              !plants.some((p) => p.address === source.address)}"
-            on:click="{apply}">Save to Device</button
-          >
-          <button class="btn btn-secondary" on:click="{() => edit(source.settings)}">Discard edits</button>
-        </div>
-      </fieldset>
-    </section>
+        </fieldset>
+      </section>
+    {/if}
   {/if}
 </div>

@@ -20,6 +20,40 @@ PRO = state([2, 4, *[v for h in [5, 7, 18, 21] for v in [h, 5, 10, 20, 30, 40, 5
 ADDRESS = "AA:BB:CC:DD:EE:FF"
 
 
+class TestDashboard(unittest.TestCase):
+    def test_saved_graphs_without_private_fields(self):
+        binding = dict(role="Canopy", model="LumenIZE LED 80w", factory_login=True)
+        slot = dict(complete=True, points=[["08:00", 40]], packet="private")
+        record = dict(
+            address=ADDRESS,
+            mode="Auto",
+            rawLevel=31,
+            cycle=2,
+            schedules={"2": slot, "3": slot},
+            updated="today",
+            history=["private"],
+            revision="private",
+        )
+        data = lighting.dashboard_data({ADDRESS: record, "unknown": record}, {ADDRESS: binding})
+        self.assertEqual(set(data["saved"]), {"Canopy"})
+        self.assertEqual(data["saved"]["Canopy"]["schedules"], {"2": dict(complete=True, points=slot["points"])})
+        for value in (ADDRESS, "private", "factory_login", "unknown"):
+            self.assertNotIn(value, str(data))
+
+    def test_fluval_display_only(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(lighting, "ROOT", Path(directory)):
+            for raw in (MANUAL, AUTO, PRO):
+                original = lighting.snapshot(ADDRESS, raw)
+                with patch.object(lighting, "history", side_effect=AssertionError):
+                    data = lighting.dashboard_data(lighting.saved_settings(include_history=False), {})
+                plant = data["saved"]["plant-0"]
+                self.assertEqual(set(plant), {"updated", "product", "channels", "settings"})
+                self.assertEqual(
+                    plant["settings"], {k: v for k, v in original["settings"].items() if k not in ("presets", "effect")}
+                )
+                self.assertNotIn(ADDRESS, str(data))
+
+
 class TestProtocol(unittest.TestCase):
     def test_identity(self):
         self.assertEqual(a.identify(ADDRESS, {0x3130: b"330103"}), "plant")

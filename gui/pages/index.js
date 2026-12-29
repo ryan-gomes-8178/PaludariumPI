@@ -6,7 +6,7 @@ import { template_sensor_type_icon } from '../helpers/icon-helpers';
 
 import Home from './Home.svelte';
 import Dashboard from './Dashboard.svelte';
-import Lighting from './Lighting.svelte';
+import Lighting from './LightingPage.svelte';
 import Weather from './Weather.svelte';
 import Calendar from './Calendar.svelte';
 import Sensors from './Sensors.svelte';
