@@ -167,3 +167,22 @@ class TestTransport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status["schedules"]["3"]["points"], [["06:05", 45]])
         self.assertEqual(len(status["schedules"]), 7)
         self.assertFalse(a.decode_cycle(bytes([3, 240, 3, 2, 134, 5, 45]))["complete"])
+
+    async def test_adapter_and_link_retry(self):
+        scanner = AsyncMock()
+        scanner.discover.return_value = {ADDRESS: (object(), types.SimpleNamespace(manufacturer_data={0x3130: b"33"}))}
+        client = AsyncMock()
+        client.is_connected = False
+        client.connect.side_effect = [OSError("aborted"), OSError("aborted")]
+        bleak = types.SimpleNamespace(BleakScanner=scanner, BleakClient=lambda *args, **kwargs: client)
+        with patch.dict("sys.modules", bleak=bleak), patch.object(
+            lighting, "adapters_present", return_value=["hci1"]
+        ), patch.object(lighting, "transaction") as tx:
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                await lighting.execute(dict(action="read", address=ADDRESS, adapter="hci2"), {})
+            scanner.discover.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "hci1 heard"):
+                await lighting.execute(dict(action="read", address=ADDRESS, adapter="hci1"), {})
+            self.assertEqual(scanner.discover.call_args.kwargs["adapter"], "hci1")
+            self.assertEqual(client.connect.await_count, 2)
+            tx.assert_not_called()

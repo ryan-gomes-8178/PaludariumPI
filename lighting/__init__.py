@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -91,13 +92,32 @@ async def transaction(session, address, body, progress):
     return after
 
 
+def adapters_present():
+    return sorted(p.name for p in Path("/sys/class/bluetooth").glob("hci*") if re.fullmatch(r"hci[0-9]+", p.name))
+
+
+async def connect(client, adapter):
+    try:
+        await asyncio.wait_for(client.connect(), 3)
+    except Exception as exc:
+        if client.is_connected:
+            raise
+        raise ValueError(
+            f"{adapter} heard the light but could not establish a Bluetooth link. "
+            "Close the phone app, check range or select another adapter."
+        ) from exc
+
+
 async def execute(body, progress):
     from bleak import BleakScanner, BleakClient
 
+    adapter = body.get("adapter", "hci0")
+    if "adapter" in body and adapter not in adapters_present():
+        raise ValueError("Selected Bluetooth adapter is unavailable. Refresh and scan again.")
     found = {}
     for delay in (0, 0.6):
         await asyncio.sleep(delay)
-        devices = await BleakScanner.discover(timeout=3, return_adv=True)
+        devices = await BleakScanner.discover(timeout=2.5, return_adv=True, adapter=adapter)
         for address, (dev, adv) in devices.items():
             kind = identify(address, adv.manufacturer_data)
             if kind:
@@ -109,6 +129,8 @@ async def execute(body, progress):
             devices=[
                 dict(
                     address=a,
+                    rssi=adv.rssi,
+                    adapter=adapter,
                     kind=k,
                     name=adv.local_name or "",
                     seen=stamp(),
@@ -124,16 +146,25 @@ async def execute(body, progress):
     dev, kind, _ = found[address]
     if body["action"] == "apply" and kind != "plant":
         raise ValueError("Arcadia writes locked")
-    client = BleakClient(dev, timeout=4)
-    try:
-        await client.connect()
-        record = await transaction(Session(client, kind), address, body, progress)
-        return dict(
-            imports={address: record}, message="Readback verified" if progress["sent"] else "Settings backed up"
-        )
-    finally:
-        if client.is_connected:
-            await asyncio.wait_for(client.disconnect(), 2)
+    # Retry only a failed connection, never the transaction or a partial write.
+    for attempt in range(2):
+        client = BleakClient(dev, timeout=3, adapter=adapter)
+        try:
+            try:
+                await connect(client, adapter)
+            except ValueError:
+                if attempt or client.is_connected:
+                    raise
+                await asyncio.sleep(0.5)
+                continue
+            progress["connected"] = True
+            record = await transaction(Session(client, kind), address, body, progress)
+            return dict(
+                imports={address: record}, message="Readback verified" if progress["sent"] else "Settings backed up"
+            )
+        finally:
+            if client.is_connected:
+                await asyncio.wait_for(client.disconnect(), 2)
 
 
 def worker(body, radio):
@@ -169,6 +200,7 @@ def endpoint():
 
     response.set_header("Cache-Control", "no-store")
     with _lock:
+        _state["adapters"] = adapters_present()
         if request.method == "POST":
             if request.get_header("X-Requested-With") != "XMLHttpRequest" or not 0 < request.content_length <= 8192:
                 response.status = 400
@@ -177,7 +209,12 @@ def endpoint():
             if not isinstance(body, dict) or body.get("action") not in ("scan", "read", "apply"):
                 response.status = 400
                 return {"message": "Unsupported action"}
-            if body["action"] != "scan" and not any(d["address"] == body.get("address") for d in _state["devices"]):
+            adapter = body.setdefault("adapter", "hci0")
+            if adapter not in _state["adapters"]:
+                return dict(_state, message="Bluetooth adapter unavailable. Refresh and scan again.")
+            if body["action"] != "scan" and not any(
+                d["address"] == body.get("address") and d["adapter"] == adapter for d in _state["devices"]
+            ):
                 return dict(_state, message="Scan first")
             if body["action"] == "apply":
                 imported = _state["imports"].get(body["address"], {})
