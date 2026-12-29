@@ -27,6 +27,12 @@ Protocol references include [LumenIZE](https://github.com/bini74/lumenize) and [
 For rollback, select the local adapter or move client.json out of the configuration directory on the dashboard host and refresh Lighting. Stop the gateway with `systemctl --user disable --now pal-lighting`. This leaves backups and native fixture schedules in place.
 
 
+### Troubleshooting manual controls
+
+The first garage connection allows 12 seconds for service discovery on both reads and changes. Only connection setup may retry. The garage operation budget is 40 seconds for a change, inside a 44-second network deadline and a 50-second worker limit. Deploy the matching gateway package before relying on these timings. The gateway logs the operation, fixture family, connection, send attempt, readback verification, disconnect errors and elapsed time to its service output.
+
+A verified readback survives a Bluetooth disconnect error. An interrupted transaction after sending remains uncertain. Read the fixture again before deciding whether to change it. A zero manual level can persist even if the browser missed the result. Check the actual mode before leaving the fixture unattended.
+
 ### Dashboard scope
 
 Guest cards show the last saved readings. Use Read for manual control to connect after a restart. A failed operation requires a fresh read before trying the quick controls again. No changes are queued for later delivery.

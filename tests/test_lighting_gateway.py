@@ -72,9 +72,53 @@ class TestGateway(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["imports"][PLANT]["address"], PLANT)
             connect.assert_awaited_once_with(client, "hci0", 12)
             transaction.assert_awaited_once()
-            with self.assertRaises(EOFError):
+            for error in (EOFError(), asyncio.TimeoutError(), OSError()):
+                client.disconnect.side_effect = error
+                progress = dict(sent=True)
+                result = await lighting.execute(dict(body, action="apply"), progress, allowed=self.server.allowed)
+                self.assertEqual(result["message"], "Readback verified")
+                self.assertTrue(progress["disconnect_error"])
+                self.assertTrue(progress["verified"])
+                connect.assert_awaited_with(client, "hci0", 12)
+            self.assertEqual(transaction.await_count, 4)
+            transaction.side_effect = ValueError("Readback mismatch")
+            with self.assertRaisesRegex(ValueError, "Readback mismatch"):
                 await lighting.execute(dict(body, action="apply"), dict(sent=True), allowed=self.server.allowed)
-            connect.assert_awaited_with(client, "hci0", 3)
+            self.assertEqual(transaction.await_count, 5)
+
+    async def test_canopy_verified_apply_survives_teardown(self):
+        client = types.SimpleNamespace(is_connected=True, disconnect=AsyncMock(side_effect=EOFError))
+        devices = {ARC: (object(), types.SimpleNamespace(manufacturer_data={0x5148: bytes.fromhex("0050")}))}
+        scanner = types.SimpleNamespace(discover=AsyncMock(return_value=devices))
+        bleak = types.SimpleNamespace(BleakScanner=scanner, BleakClient=lambda *a, **kw: client)
+        body = dict(action="apply", address=ARC)
+        with patch.dict("sys.modules", bleak=bleak), patch.object(
+            lighting, "identify", return_value="arcadia"
+        ), patch.object(lighting, "connect", new_callable=AsyncMock) as connect, patch.object(
+            lighting, "transaction", new_callable=AsyncMock, return_value=dict(address=ARC, mode="Manual", rawLevel=0)
+        ) as transaction:
+            result = await lighting.execute(body, dict(sent=True), allowed=self.server.allowed)
+            connect.assert_awaited_once_with(client, "hci0", 12)
+            transaction.assert_awaited_once()
+            self.assertEqual(result["imports"][ARC]["rawLevel"], 0)
+            self.assertEqual(result["message"], "Readback verified")
+
+    async def test_preflight_failure_requires_new_read(self):
+        self.server.imports[PLANT] = REV
+        with patch.object(gateway, "execute", side_effect=asyncio.TimeoutError()) as execute:
+            reply = await self.server.dispatch(self.apply)
+            self.assertIn("No settings sent", reply["message"])
+            with self.assertRaises(ValueError):
+                await self.server.dispatch(self.apply)
+            execute.assert_awaited_once()
+
+    async def test_failure_removes_only_affected_live_import(self):
+        state = dict(imports={PLANT: {}, ARC: {}}, saved={PLANT: {"offline": True}})
+        proc = types.SimpleNamespace(stdout=json.dumps({"message": gateway.UNCERTAIN}))
+        with patch.object(lighting, "_state", state), patch.object(lighting.subprocess, "run", return_value=proc):
+            lighting.worker(self.apply, threading.Lock())
+        self.assertEqual(state["imports"], {ARC: {}})
+        self.assertTrue(state["saved"][PLANT]["offline"])
 
     async def test_scan_is_garage_only(self):
         with patch.object(

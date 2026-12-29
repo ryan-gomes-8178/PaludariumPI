@@ -262,7 +262,7 @@ async def execute(body, progress, *, allowed=None):
     for attempt in range(2):
         # Cold BlueZ discovery took over ten seconds on the garage ProT5.
         # Keep the retry short within the gateway's overall deadline.
-        slow_discovery = allowed is not None and body["action"] == "read" and not attempt
+        slow_discovery = allowed is not None and not attempt
         timeout = 12 if slow_discovery else 3
         client = BleakClient(dev, timeout=timeout, adapter=adapter)
         try:
@@ -275,6 +275,8 @@ async def execute(body, progress, *, allowed=None):
                 continue
             progress["connected"] = True
             record = await transaction(Session(client, kind), address, body, progress)
+            # Both transaction paths return from apply only after a matching readback.
+            progress["verified"] = body["action"] == "apply"
             record["adapter"] = adapter
             return dict(
                 imports={address: record}, message="Readback verified" if progress["sent"] else "Settings backed up"
@@ -284,11 +286,15 @@ async def execute(body, progress, *, allowed=None):
                 # BlueZ on the garage host can take several seconds to confirm link teardown.
                 try:
                     await asyncio.wait_for(client.disconnect(), 6 if allowed is not None else 2)
-                except EOFError:
-                    # BlueZ may close the bus before replying to Disconnect.
-                    # Preserve the original read result or exception without replaying it.
-                    if allowed is None or body["action"] != "read":
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    # BlueZ can drop its bus during teardown. Never replace the original
+                    # transaction error or discard a verified garage result. Cancellation
+                    # of the overall operation still propagates.
+                    if allowed is None:
                         raise
+                    progress["disconnect_error"] = True
 
 
 def worker(body, radio):
@@ -305,7 +311,7 @@ def worker(body, radio):
                     input=json.dumps(body),
                     capture_output=True,
                     text=True,
-                    timeout=28 if remote else 14,
+                    timeout=50 if remote else 14,
                     check=True,
                 )
                 result = json.loads(reply.stdout)
@@ -315,6 +321,10 @@ def worker(body, radio):
     except Exception:
         result = dict(message="Lighting worker unavailable. Check the device before retrying any changes.")
     with _lock:
+        if remote and body["action"] in ("read", "apply") and body["address"] not in result.get("imports", {}):
+            # The gateway consumes the live revision before a transaction. Keep
+            # saved settings available but never advertise a failed import as live.
+            _state.get("imports", {}).pop(body["address"], None)
         if "imports" in result:
             result["imports"] = {**_state["imports"], **result["imports"]}
         _state.update(result, busy=False)

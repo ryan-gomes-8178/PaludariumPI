@@ -5,6 +5,7 @@ import ipaddress
 import json
 import re
 import ssl
+import time
 from pathlib import Path
 
 from . import execute, save, snapshot, fixtures, arcadia, cycle_history
@@ -70,18 +71,35 @@ class Gateway:
             address = request.get("address")
             if action == "read":
                 self.imports.pop(address, None)
-            if action == "apply" and self.imports.pop(address, None) != request["revision"]:
-                raise ValueError("Import from the garage before saving")
+            if action == "apply":
+                if self.imports.get(address) != request["revision"]:
+                    raise ValueError("Read this fixture again. No change sent by the gateway.")
+                self.imports.pop(address)
             progress = {"sent": False}
+            started = time.monotonic()
             try:
-                deadline = 22 if action == "read" else 18
+                # Budget for cold discovery, preflight backup, one command, verified
+                # readback and bounded teardown, inside the Pi 4 exchange timeout.
+                deadline = {"scan": 18, "read": 30, "apply": 40}[action]
                 result = await asyncio.wait_for(execute(request, progress, allowed=self.allowed), deadline)
             except Exception as exc:
                 if progress["sent"]:
                     return {"message": UNCERTAIN}
+                if action == "apply":
+                    reason = str(exc) if isinstance(exc, ValueError) else "Bluetooth connection or backup failed."
+                    return {"message": f"No settings sent. {reason} Read the fixture again."}
                 if isinstance(exc, ValueError):
                     raise
                 return {"message": "Garage Bluetooth read failed. Check range and close the phone app."}
+            finally:
+                # No addresses, credentials, revisions or packet contents in service logs.
+                print(
+                    f"lighting {action} {self.allowed.get(address, 'scan')} "
+                    f"connected={bool(progress.get('connected'))} sent={progress['sent']} "
+                    f"verified={bool(progress.get('verified'))} teardown_error={bool(progress.get('disconnect_error'))} "
+                    f"elapsed={time.monotonic() - started:.1f}s",
+                    flush=True,
+                )
             if action == "scan":
                 for device in result["devices"]:
                     device["adapter"] = REMOTE
@@ -160,7 +178,7 @@ async def exchange(body):
 
 async def remote(body):
     try:
-        return await asyncio.wait_for(exchange(body), 24)
+        return await asyncio.wait_for(exchange(body), 44)
     except Exception:
         return {
             "message": (
