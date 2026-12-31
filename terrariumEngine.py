@@ -53,6 +53,7 @@ from terrariumCloud import TerrariumMerossCloud
 from weather import terrariumWeather
 from hardware.sensor import terrariumSensor, terrariumSensorLoadingException
 from hardware.relay import terrariumRelay, terrariumRelayLoadingException, terrariumRelayUpdateException
+from relay_recovery import RelayRecovery
 from hardware.button import terrariumButton, terrariumButtonLoadingException
 from hardware.webcam import terrariumWebcam, terrariumWebcamLoadingException
 
@@ -916,6 +917,7 @@ class terrariumEngine(object):
 
     def __load_existing_relays(self) -> None:
         self.relays = {}
+        self._relay_recovery = RelayRecovery()
 
         with orm.db_session():
             # TODO: Fix Meross better!!  and r.hardware != 'meross'
@@ -946,6 +948,8 @@ class terrariumEngine(object):
                         self.relays[relay.id].set_state(last_value, True)
                     except terrariumRelayLoadingException as ex:
                         relayLogger.error(f"Error loading relay {relay} with error: {ex}.")
+                        if relay.hardware in ("tplinkkasa", "wemo"):
+                            self._relay_recovery.pending.append(relay.id)
                         continue
 
                 # Take a measurement from the relay
@@ -994,7 +998,23 @@ class terrariumEngine(object):
                     )
                 )
 
+    def _missing_network_relay(self, key):
+        if key in self.relays or key in self.settings["exclude_ids"]:
+            return None
+        with orm.db_session():
+            relay = Relay.get(id=key)
+            if relay is None or relay.hardware not in ("tplinkkasa", "wemo"):
+                return None
+            return key, relay.hardware, relay.address, relay.name, dict(relay.calibration or {})
+
     def _update_relays(self) -> None:
+        # Read recovered devices in the normal poll below. Never replay stale
+        # output states after an outage that may span a schedule boundary.
+        self._relay_recovery.tick(
+            self._missing_network_relay,
+            lambda *args: terrariumRelay(*args, callback=self.callback_relay),
+            self.add,
+        )
         # Force an update every 60 minutes. This will make the graphs work better...
         force_update = int(time.time()) % (60 * 60) <= terrariumEngine.__ENGINE_LOOP_TIMEOUT
 
@@ -1016,7 +1036,7 @@ class terrariumEngine(object):
             try:
                 new_value = self.relays[relay.id].update()
             except terrariumRelayUpdateException:
-                pass
+                new_value = None
 
             measurement_time = time.time() - start
 
@@ -1865,6 +1885,8 @@ class terrariumEngine(object):
             self.__engine["thread"].join()
         except Exception:
             pass
+
+        self._relay_recovery.close()
 
         try:
             self.__engine["logtail"].join()
